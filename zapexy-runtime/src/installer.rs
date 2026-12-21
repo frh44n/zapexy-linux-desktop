@@ -175,15 +175,49 @@ pub fn apply_overlay_verified(
         return Err(format!("SHA-256 mismatch! expected={} actual={}", expected, actual));
     }
 
+    let arch_str = archive_path.to_string_lossy().to_string();
+    let rootfs_str = cfg.rootfs_dir.to_string_lossy().to_string();
+    let is_gzip = arch_str.ends_with(".tar.gz") || arch_str.ends_with(".tgz");
+
+    if is_gzip {
+        // Android built-in toybox tar supports `-xzf` and `-C` without needing Termux or zstd.
+        let tar_gz = Command::new("tar")
+            .args(["-xzpf", &arch_str, "--numeric-owner", "-C", &rootfs_str])
+            .status();
+        if matches!(tar_gz, Ok(st) if st.success()) {
+            return Ok(actual);
+        }
+        let toybox_gz = Command::new("tar")
+            .args(["-xzf", &arch_str, "-C", &rootfs_str])
+            .status();
+        if matches!(toybox_gz, Ok(st) if st.success()) {
+            return Ok(actual);
+        }
+        let cmd = format!(
+            "gzip -dc -- '{}' | tar -xf - -C '{}'",
+            arch_str.replace('\'', "'\\''"),
+            rootfs_str.replace('\'', "'\\''")
+        );
+        let st = Command::new("/system/bin/sh")
+            .args(["-c", &cmd])
+            .status()
+            .map_err(|e| format!("gzip overlay extract failed: {}", e))?;
+        return if st.success() {
+            Ok(actual)
+        } else {
+            Err(format!("gzip overlay extraction failed (exit={:?})", st.code()))
+        };
+    }
+
     let tar_status = Command::new("tar")
         .args([
             "-I",
             "zstd",
             "-xpf",
-            &archive_path.to_string_lossy(),
+            &arch_str,
             "--numeric-owner",
             "-C",
-            &cfg.rootfs_dir.to_string_lossy(),
+            &rootfs_str,
         ])
         .status();
 
@@ -192,8 +226,8 @@ pub fn apply_overlay_verified(
         _ => {
             let cmd = format!(
                 "zstd -dc -- '{}' | tar -xpf - -C '{}'",
-                archive_path.to_string_lossy().replace('\'', "'\\''"),
-                cfg.rootfs_dir.to_string_lossy().replace('\'', "'\\''")
+                arch_str.replace('\'', "'\\''"),
+                rootfs_str.replace('\'', "'\\''")
             );
             let st = Command::new("/system/bin/sh")
                 .args(["-c", &cmd])

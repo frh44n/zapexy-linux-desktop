@@ -25,10 +25,11 @@ echo "==> [1/5] Building Stage 4 KDE Plasma 6 overlay tarball"
 echo "==> [2/5] Building & unit-testing zapexy-rootd v0.4.0-stage4"
 "${ROOT_DIR}/zapexy-build-system/build_stage2.sh"
 
-echo "==> [3/5] Bundling runtime + overlay into APK assets"
+echo "==> [3/5] Bundling runtime + gzip overlay into APK assets"
+rm -f "${ASSETS_DIR}"/zapexy-pipa-kde-overlay-arm64.tar.zst*
 cp -f "${DIST_DIR}/zapexy-rootd-arm64" "${ASSETS_DIR}/"
-cp -f "${DIST_DIR}/zapexy-pipa-kde-overlay-arm64.tar.zst" "${ASSETS_DIR}/"
-cp -f "${DIST_DIR}/zapexy-pipa-kde-overlay-arm64.tar.zst.sha256" "${ASSETS_DIR}/"
+cp -f "${DIST_DIR}/zapexy-pipa-kde-overlay-arm64.tar.gz" "${ASSETS_DIR}/"
+cp -f "${DIST_DIR}/zapexy-pipa-kde-overlay-arm64.tar.gz.sha256" "${ASSETS_DIR}/"
 
 echo "==> [4/5] Running host Wayland compliance suite (libwayland-client)"
 cmake -S "${ROOT_DIR}/zapexy-compositor" -B "${ROOT_DIR}/out/compositor_host" -G Ninja

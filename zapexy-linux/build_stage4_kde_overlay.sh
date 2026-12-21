@@ -55,13 +55,22 @@ ZAPEXY_KERNEL_PROVIDER=android-host
 EOF
 chmod 0644 "${OUT_WORK}/etc/zapexy-release"
 
-# Build deterministic tar.zst with root ownership for /usr/local/bin & /etc, uid/gid 1000 for /home/zapexy
+# Build deterministic tar.gz (native Android toybox tar support — no Termux/zstd required!)
+ARCHIVE_GZ_NAME="zapexy-pipa-kde-overlay-arm64.tar.gz"
+OUT_ARCHIVE_GZ="${DIST_DIR}/${ARCHIVE_GZ_NAME}"
+tar --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner \
+    -C "${OUT_WORK}" -cf - . \
+    | gzip -9 -n > "${OUT_ARCHIVE_GZ}"
+gzip -t "${OUT_ARCHIVE_GZ}"
+(cd "${DIST_DIR}" && sha256sum "${ARCHIVE_GZ_NAME}" > "${ARCHIVE_GZ_NAME}.sha256")
+
+# Build deterministic tar.zst as well for archival consistency
 tar --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner \
     -C "${OUT_WORK}" -cf - . \
     | zstd -19 -T0 -f -o "${OUT_ARCHIVE}"
 
 zstd -t "${OUT_ARCHIVE}"
 (cd "${DIST_DIR}" && sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256")
-echo "==> Stage 4 KDE overlay built:"
-ls -lh "${OUT_ARCHIVE}"
-cat "${OUT_ARCHIVE}.sha256"
+echo "==> Stage 4 KDE overlays built:"
+ls -lh "${OUT_ARCHIVE_GZ}" "${OUT_ARCHIVE}"
+cat "${OUT_ARCHIVE_GZ}.sha256" "${OUT_ARCHIVE}.sha256"

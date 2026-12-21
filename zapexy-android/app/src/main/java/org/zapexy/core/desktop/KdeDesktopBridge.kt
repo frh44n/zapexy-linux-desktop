@@ -17,25 +17,25 @@ data class ShellStepResult(
 class KdeDesktopBridge(private val context: Context) {
 
     private val rootdBinPath = "/data/local/zapexy/bin/zapexy-rootd"
-    private val overlayPath = "/data/local/zapexy/cache/zapexy-pipa-kde-overlay-arm64.tar.zst"
+    private val overlayPath = "/data/local/zapexy/cache/zapexy-pipa-kde-overlay-arm64.tar.gz"
     private val ipcDir: File = File(context.filesDir, "zapexy_ipc").apply { mkdirs() }
 
     fun getIpcDirPath(): String = ipcDir.absolutePath
 
     /**
-     * Extracts bundled `zapexy-rootd-arm64` and `zapexy-pipa-kde-overlay-arm64.tar.zst`
+     * Extracts bundled `zapexy-rootd-arm64` and `zapexy-pipa-kde-overlay-arm64.tar.gz`
      * from APK assets into app cache and installs them under `/data/local/zapexy/` via KernelSU.
      */
     fun deployBundledRuntime(): ShellStepResult {
         return try {
             val cacheDir = File(context.cacheDir, "zapexy_deploy").apply { mkdirs() }
             val localRootd = File(cacheDir, "zapexy-rootd-arm64")
-            val localOverlay = File(cacheDir, "zapexy-pipa-kde-overlay-arm64.tar.zst")
-            val localOverlaySha = File(cacheDir, "zapexy-pipa-kde-overlay-arm64.tar.zst.sha256")
+            val localOverlay = File(cacheDir, "zapexy-pipa-kde-overlay-arm64.tar.gz")
+            val localOverlaySha = File(cacheDir, "zapexy-pipa-kde-overlay-arm64.tar.gz.sha256")
 
             copyAsset("zapexy-rootd-arm64", localRootd)
-            copyAsset("zapexy-pipa-kde-overlay-arm64.tar.zst", localOverlay)
-            copyAsset("zapexy-pipa-kde-overlay-arm64.tar.zst.sha256", localOverlaySha)
+            copyAsset("zapexy-pipa-kde-overlay-arm64.tar.gz", localOverlay)
+            copyAsset("zapexy-pipa-kde-overlay-arm64.tar.gz.sha256", localOverlaySha)
 
             val expectedSha = localOverlaySha.readText().trim().split(Regex("\\s+")).firstOrNull().orEmpty()
             if (expectedSha.length != 64) {

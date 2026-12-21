@@ -153,7 +153,7 @@ object HardwareReportExporter {
         val tel = nativeObj.optJSONObject("telemetry") ?: JSONObject()
 
         return buildString {
-            appendLine("# ZAPEXY Stage 3 Hardware Validation Report")
+            appendLine("# ZAPEXY Stage 4 Hardware Validation Report")
             appendLine()
             appendLine("## 1. Device & Display")
             appendLine("- **Device / Model:** ${androidObj.optString("manufacturer")} ${androidObj.optString("model")} (`${androidObj.optString("device")}`, board=`${androidObj.optString("board")}`)")
