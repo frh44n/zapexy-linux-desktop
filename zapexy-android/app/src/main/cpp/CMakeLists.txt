@@ -63,6 +63,20 @@ compile_spv_shader(
     "compositor_scene_frag.h"
     "kCompositorSceneFragSpv"
 )
+compile_spv_shader(
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/wayland_surface.vert"
+    "wayland_surface_vert.h"
+    "kWaylandSurfaceVertSpv"
+)
+compile_spv_shader(
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/wayland_surface.frag"
+    "wayland_surface_frag.h"
+    "kWaylandSurfaceFragSpv"
+)
+
+# Embedded Stage 3 ZapexyCompositor (Wayland host + AHB pool + demo client)
+set(ZAPEXY_COMPOSITOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../zapexy-compositor")
+add_subdirectory("${ZAPEXY_COMPOSITOR_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/zapexy_compositor_build")
 
 add_library(zapexy_gfx SHARED
     jni_bridge.cpp
@@ -74,6 +88,8 @@ add_library(zapexy_gfx SHARED
     probe/SystemProbe.cpp
     "${GENERATED_SHADER_DIR}/compositor_scene_vert.h"
     "${GENERATED_SHADER_DIR}/compositor_scene_frag.h"
+    "${GENERATED_SHADER_DIR}/wayland_surface_vert.h"
+    "${GENERATED_SHADER_DIR}/wayland_surface_frag.h"
 )
 
 target_compile_definitions(zapexy_gfx PRIVATE
@@ -86,6 +102,7 @@ target_include_directories(zapexy_gfx PRIVATE
 )
 
 target_link_libraries(zapexy_gfx PRIVATE
+    zapexy_compositor
     android
     nativewindow
     EGL

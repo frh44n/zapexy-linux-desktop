@@ -56,6 +56,8 @@ void EngineController::start() {
 }
 
 void EngineController::stop() {
+    demoClient_.stop();
+    waylandServer_.stop();
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!threadStarted_) return;
@@ -90,11 +92,24 @@ void EngineController::onSurfaceCreated(ANativeWindow* window, uint32_t width, u
 }
 
 void EngineController::onSurfaceChanged(uint32_t width, uint32_t height) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    targetWidth_ = width;
-    targetHeight_ = height;
-    surfaceDirty_ = true;
-    cv_.notify_all();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        targetWidth_ = width;
+        targetHeight_ = height;
+        surfaceDirty_ = true;
+        cv_.notify_all();
+    }
+    if (waylandServer_.isRunning() && width > 0 && height > 0) {
+        compositor::OutputConfig out{};
+        out.physicalWidth = width;
+        out.physicalHeight = height;
+        out.logicalWidth = width;
+        out.logicalHeight = height;
+        out.refreshMhz = 144000;
+        out.scale = 2;
+        out.fullscreen = outputFullscreen_.load();
+        waylandServer_.updateOutput(out);
+    }
 }
 
 void EngineController::onSurfaceDestroyed() {
@@ -384,8 +399,14 @@ void EngineController::renderLoop() {
         const float octaves = shaderOctaves_.load();
 
         RenderFrameResult res{};
+        const bool wlActive = compositorMode_.load() && waylandServer_.isRunning();
         if (vulkan_) {
-            res = vulkan_->renderFrame(timeSec, winCount, octaves);
+            if (wlActive) {
+                const auto scene = waylandServer_.snapshotScene();
+                res = vulkan_->renderFrame(timeSec, winCount, octaves, &scene);
+            } else {
+                res = vulkan_->renderFrame(timeSec, winCount, octaves, nullptr);
+            }
             if (res.swapchainOutOfDate) {
                 uint32_t w = 0, h = 0;
                 PresentModePreference pref = PresentModePreference::Fifo;
@@ -413,6 +434,11 @@ void EngineController::renderLoop() {
             }
             prevFrameTime = afterPresent;
             metrics_.recordFrame(intervalMs, res.cpuSubmitMs, res.gpuExecMs, res.gpuTimingValid);
+            if (wlActive) {
+                const uint32_t ms = static_cast<uint32_t>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(afterPresent - startTime).count());
+                waylandServer_.notifyFramePresented(ms);
+            }
         }
     }
 }
@@ -541,6 +567,162 @@ std::string EngineController::buildDiagnosticsJson() const {
       << "    \"missedTargetFrames\": " << m.missedTargetFrames << "\n"
       << "  }\n";
     o << "}";
+    return o.str();
+}
+
+bool EngineController::startCompositor(const std::string& ipcDir) {
+    uint32_t w = 2880, h = 1800;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (targetWidth_ > 0 && targetHeight_ > 0) {
+            w = targetWidth_;
+            h = targetHeight_;
+        }
+    }
+    compositor::OutputConfig out{};
+    out.physicalWidth = w;
+    out.physicalHeight = h;
+    out.logicalWidth = w;
+    out.logicalHeight = h;
+    out.refreshMhz = 144000;
+    out.scale = 2;
+    out.fullscreen = outputFullscreen_.load();
+    return waylandServer_.start(ipcDir, "wayland-zapexy", out);
+}
+
+void EngineController::stopCompositor() {
+    demoClient_.stop();
+    waylandServer_.stop();
+}
+
+void EngineController::setCompositorMode(bool enabled) {
+    compositorMode_.store(enabled);
+}
+
+void EngineController::setDemoClientEnabled(bool enabled) {
+    if (enabled) {
+        if (!waylandServer_.isRunning()) return;
+        demoClient_.start(waylandServer_.socketPath(), 960, 600);
+    } else {
+        demoClient_.stop();
+    }
+}
+
+void EngineController::setOutputFullscreen(bool fullscreen) {
+    outputFullscreen_.store(fullscreen);
+    if (!waylandServer_.isRunning()) return;
+    uint32_t w = 0, h = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        w = targetWidth_;
+        h = targetHeight_;
+    }
+    if (w > 0 && h > 0) {
+        compositor::OutputConfig out{};
+        out.physicalWidth = w;
+        out.physicalHeight = h;
+        out.logicalWidth = w;
+        out.logicalHeight = h;
+        out.refreshMhz = 144000;
+        out.scale = 2;
+        out.fullscreen = fullscreen;
+        waylandServer_.updateOutput(out);
+    }
+}
+
+void EngineController::onTouchEvent(int32_t action, int32_t pointerId, float x, float y, uint32_t timeMs) {
+    if (!waylandServer_.isRunning()) return;
+
+    // Map SurfaceView coordinates to the active top-level Wayland surface when present.
+    double sx = x;
+    double sy = y;
+    const auto scene = waylandServer_.snapshotScene();
+    if (!scene.layers.empty() && scene.output.physicalWidth > 0 && scene.output.physicalHeight > 0) {
+        const auto& l = scene.layers.front();
+        const float sw = static_cast<float>(scene.output.physicalWidth);
+        const float sh = static_cast<float>(scene.output.physicalHeight);
+        const float aspectL = static_cast<float>(l.width) / static_cast<float>(l.height);
+        const float aspectS = sw / sh;
+        float halfW = 0.86f, halfH = 0.86f;
+        if (aspectL > aspectS) halfH = halfW * (aspectS / aspectL);
+        else halfW = halfH * (aspectL / aspectS);
+        const float ndcX = (x / sw) * 2.0f - 1.0f;
+        const float ndcY = (y / sh) * 2.0f - 1.0f;
+        const float u = (ndcX + halfW) / (2.0f * halfW);
+        const float v = (ndcY + halfH) / (2.0f * halfH);
+        sx = u * static_cast<double>(l.width);
+        sy = v * static_cast<double>(l.height);
+    }
+
+    compositor::InputEvent ev{};
+    ev.timeMs = timeMs;
+    ev.pointerId = pointerId;
+    ev.x = sx;
+    ev.y = sy;
+    // Android MotionEvent action constants: 0=DOWN, 1=UP, 2=MOVE, 3=CANCEL, 5=POINTER_DOWN, 6=POINTER_UP
+    if (action == 0 || action == 5) ev.type = compositor::InputEventType::TouchDown;
+    else if (action == 2) ev.type = compositor::InputEventType::TouchMotion;
+    else if (action == 1 || action == 6) ev.type = compositor::InputEventType::TouchUp;
+    else if (action == 3) ev.type = compositor::InputEventType::TouchCancel;
+    else return;
+    waylandServer_.enqueueInput(ev);
+    compositor::InputEvent frame{};
+    frame.type = compositor::InputEventType::TouchFrame;
+    waylandServer_.enqueueInput(frame);
+}
+
+void EngineController::onPointerEvent(int32_t action, float x, float y, uint32_t button, uint32_t timeMs, float scrollY) {
+    if (!waylandServer_.isRunning()) return;
+    compositor::InputEvent ev{};
+    ev.timeMs = timeMs;
+    ev.x = x;
+    ev.y = y;
+    ev.button = button;
+    if (action == 0) {
+        ev.type = compositor::InputEventType::PointerMotion;
+    } else if (action == 1 || action == 2) {
+        ev.type = compositor::InputEventType::PointerButton;
+        ev.state = (action == 1) ? 1u : 0u;
+    } else if (action == 3) {
+        ev.type = compositor::InputEventType::PointerAxis;
+        ev.axisValue = scrollY;
+    } else {
+        return;
+    }
+    waylandServer_.enqueueInput(ev);
+}
+
+void EngineController::onKeyEvent(int32_t action, uint32_t evdevKeycode, uint32_t timeMs) {
+    if (!waylandServer_.isRunning()) return;
+    compositor::InputEvent ev{};
+    ev.type = (action == 0) ? compositor::InputEventType::KeyDown : compositor::InputEventType::KeyUp;
+    ev.keycode = evdevKeycode;
+    ev.timeMs = timeMs;
+    waylandServer_.enqueueInput(ev);
+}
+
+std::string EngineController::getCompositorStatsJson() const {
+    const auto s = waylandServer_.getStats();
+    std::ostringstream o;
+    o << "{"
+      << "\"running\":" << (s.running ? "true" : "false") << ","
+      << "\"compositorMode\":" << (compositorMode_.load() ? "true" : "false") << ","
+      << "\"demoRunning\":" << (demoClient_.isRunning() ? "true" : "false") << ","
+      << "\"socketPath\":\"" << jsonEscape(s.socketPath) << "\","
+      << "\"brokerSocketPath\":\"" << jsonEscape(s.brokerSocketPath) << "\","
+      << "\"clients\":" << s.connectedClients << ","
+      << "\"surfaces\":" << s.activeSurfaces << ","
+      << "\"toplevels\":" << s.toplevelCount << ","
+      << "\"commits\":" << s.totalCommits << ","
+      << "\"shmCommits\":" << s.shmCommits << ","
+      << "\"dmabufCommits\":" << s.dmabufCommits << ","
+      << "\"dmabufRejects\":" << s.dmabufRejects << ","
+      << "\"inputs\":" << s.inputEventsDispatched << ","
+      << "\"demoFrames\":" << demoClient_.framesCommitted() << ","
+      << "\"demoTouches\":" << demoClient_.touchEventsReceived() << ","
+      << "\"title\":\"" << jsonEscape(s.lastClientTitle) << "\","
+      << "\"error\":\"" << jsonEscape(s.lastError) << "\""
+      << "}";
     return o.str();
 }
 

@@ -5,6 +5,8 @@
 #include "gfx/EglRenderer.h"
 #include "gfx/VulkanRenderer.h"
 #include "probe/SystemProbe.h"
+#include "zapexy/compositor/DemoWaylandClient.h"
+#include "zapexy/compositor/WaylandServer.h"
 
 #include <android/native_window.h>
 
@@ -56,6 +58,18 @@ public:
     void setWorkloadConfig(uint32_t windowCount, float shaderOctaves, float targetHz);
 
     void requestAhbProbe();
+
+    // Stage 3 — ZapexyCompositor controls
+    bool startCompositor(const std::string& ipcDir);
+    void stopCompositor();
+    void setCompositorMode(bool enabled);
+    void setDemoClientEnabled(bool enabled);
+    void setOutputFullscreen(bool fullscreen);
+    void onTouchEvent(int32_t action, int32_t pointerId, float x, float y, uint32_t timeMs);
+    void onPointerEvent(int32_t action, float x, float y, uint32_t button, uint32_t timeMs, float scrollY);
+    void onKeyEvent(int32_t action, uint32_t evdevKeycode, uint32_t timeMs);
+    std::string getCompositorStatsJson() const;
+
     LiveHudState getHudState() const;
     std::string buildDiagnosticsJson() const;
 
@@ -93,10 +107,14 @@ private:
 
     std::atomic<uint32_t> windowCount_{10};
     std::atomic<float> shaderOctaves_{6.0f};
+    std::atomic<bool> compositorMode_{false};
+    std::atomic<bool> outputFullscreen_{true};
 
     std::unique_ptr<VulkanRenderer> vulkan_;
     std::unique_ptr<EglRenderer> egl_;
     FrameMetrics metrics_;
+    compositor::WaylandServer waylandServer_;
+    compositor::DemoWaylandClient demoClient_;
 
     // Cached capability snapshots for diagnostics
     VulkanCapabilities lastVulkanCaps_{};

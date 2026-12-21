@@ -2,6 +2,8 @@
 
 #include "compositor_scene_frag.h"
 #include "compositor_scene_vert.h"
+#include "wayland_surface_frag.h"
+#include "wayland_surface_vert.h"
 
 #include <android/log.h>
 
@@ -71,6 +73,9 @@ bool VulkanRenderer::initialize(ANativeWindow* window,
     if (!createSwapchain(width, height, pref)) return false;
     if (!createRenderPass()) return false;
     if (!createPipeline()) return false;
+    if (!createWaylandPipeline()) {
+        LOGW("Wayland compositing pipeline unavailable; continuing with Stage 0 pipeline only");
+    }
     if (!createFramebuffers()) return false;
     if (!createCommandResources()) return false;
     if (!createSyncObjects()) return false;
@@ -119,6 +124,8 @@ void VulkanRenderer::shutdown() {
     }
 
     destroySwapchain();
+
+    destroyWaylandResources();
 
     if (pipeline_ != VK_NULL_HANDLE) {
         vkDestroyPipeline(device_, pipeline_, nullptr);
@@ -757,9 +764,360 @@ bool VulkanRenderer::createSyncObjects() {
     return true;
 }
 
+uint32_t VulkanRenderer::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) const {
+    VkPhysicalDeviceMemoryProperties memProps{};
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memProps);
+    for (uint32_t i = 0; i < memProps.memoryTypeCount; ++i) {
+        if ((typeFilter & (1u << i)) &&
+            (memProps.memoryTypes[i].propertyFlags & properties) == properties) {
+            return i;
+        }
+    }
+    return UINT32_MAX;
+}
+
+bool VulkanRenderer::createWaylandPipeline() {
+    VkDescriptorSetLayoutBinding samplerBinding{};
+    samplerBinding.binding = 0;
+    samplerBinding.descriptorCount = 1;
+    samplerBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    samplerBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo dslci{};
+    dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dslci.bindingCount = 1;
+    dslci.pBindings = &samplerBinding;
+    if (vkCreateDescriptorSetLayout(device_, &dslci, nullptr, &wlDescLayout_) != VK_SUCCESS) {
+        return false;
+    }
+
+    VkDescriptorPoolSize poolSize{};
+    poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    poolSize.descriptorCount = kMaxWaylandTextures;
+
+    VkDescriptorPoolCreateInfo dpci{};
+    dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    dpci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    dpci.maxSets = kMaxWaylandTextures;
+    dpci.poolSizeCount = 1;
+    dpci.pPoolSizes = &poolSize;
+    if (vkCreateDescriptorPool(device_, &dpci, nullptr, &wlDescPool_) != VK_SUCCESS) {
+        return false;
+    }
+
+    VkSamplerCreateInfo sci{};
+    sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.magFilter = VK_FILTER_LINEAR;
+    sci.minFilter = VK_FILTER_LINEAR;
+    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.maxLod = 1.0f;
+    if (vkCreateSampler(device_, &sci, nullptr, &wlSampler_) != VK_SUCCESS) {
+        return false;
+    }
+
+    VkPushConstantRange pcr{};
+    pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    pcr.offset = 0;
+    pcr.size = sizeof(SurfacePushConstants);
+
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount = 1;
+    plci.pSetLayouts = &wlDescLayout_;
+    plci.pushConstantRangeCount = 1;
+    plci.pPushConstantRanges = &pcr;
+    if (vkCreatePipelineLayout(device_, &plci, nullptr, &wlPipelineLayout_) != VK_SUCCESS) {
+        return false;
+    }
+
+    auto makeMod = [&](const uint32_t* code, size_t size) -> VkShaderModule {
+        VkShaderModuleCreateInfo smci{};
+        smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        smci.codeSize = size;
+        smci.pCode = code;
+        VkShaderModule mod = VK_NULL_HANDLE;
+        if (vkCreateShaderModule(device_, &smci, nullptr, &mod) != VK_SUCCESS) {
+            return VK_NULL_HANDLE;
+        }
+        return mod;
+    };
+
+    VkShaderModule vertMod = makeMod(
+        shaders::kWaylandSurfaceVertSpv.data(),
+        shaders::kWaylandSurfaceVertSpv.size() * sizeof(uint32_t));
+    VkShaderModule fragMod = makeMod(
+        shaders::kWaylandSurfaceFragSpv.data(),
+        shaders::kWaylandSurfaceFragSpv.size() * sizeof(uint32_t));
+    if (vertMod == VK_NULL_HANDLE || fragMod == VK_NULL_HANDLE) {
+        if (vertMod != VK_NULL_HANDLE) vkDestroyShaderModule(device_, vertMod, nullptr);
+        if (fragMod != VK_NULL_HANDLE) vkDestroyShaderModule(device_, fragMod, nullptr);
+        return false;
+    }
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertMod;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragMod;
+    stages[1].pName = "main";
+
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo vp{};
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rs.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineColorBlendAttachmentState cbAtt{};
+    cbAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    cbAtt.blendEnable = VK_TRUE;
+    cbAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    cbAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cbAtt.colorBlendOp = VK_BLEND_OP_ADD;
+    cbAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    cbAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cbAtt.alphaBlendOp = VK_BLEND_OP_ADD;
+
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cbAtt;
+
+    VkDynamicState dynStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = 2;
+    dyn.pDynamicStates = dynStates;
+
+    VkGraphicsPipelineCreateInfo gpci{};
+    gpci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gpci.stageCount = 2;
+    gpci.pStages = stages;
+    gpci.pVertexInputState = &vi;
+    gpci.pInputAssemblyState = &ia;
+    gpci.pViewportState = &vp;
+    gpci.pRasterizationState = &rs;
+    gpci.pMultisampleState = &ms;
+    gpci.pColorBlendState = &cb;
+    gpci.pDynamicState = &dyn;
+    gpci.layout = wlPipelineLayout_;
+    gpci.renderPass = renderPass_;
+    gpci.subpass = 0;
+
+    VkResult res = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpci, nullptr, &wlPipeline_);
+    vkDestroyShaderModule(device_, vertMod, nullptr);
+    vkDestroyShaderModule(device_, fragMod, nullptr);
+    return res == VK_SUCCESS;
+}
+
+void VulkanRenderer::destroyTextureEntry(WaylandTextureEntry& e) {
+    if (e.descriptorSet != VK_NULL_HANDLE && wlDescPool_ != VK_NULL_HANDLE) {
+        vkFreeDescriptorSets(device_, wlDescPool_, 1, &e.descriptorSet);
+        e.descriptorSet = VK_NULL_HANDLE;
+    }
+    if (e.stagingBuffer != VK_NULL_HANDLE) {
+        vkDestroyBuffer(device_, e.stagingBuffer, nullptr);
+        e.stagingBuffer = VK_NULL_HANDLE;
+    }
+    if (e.stagingMemory != VK_NULL_HANDLE) {
+        vkFreeMemory(device_, e.stagingMemory, nullptr);
+        e.stagingMemory = VK_NULL_HANDLE;
+    }
+    if (e.imageView != VK_NULL_HANDLE) {
+        vkDestroyImageView(device_, e.imageView, nullptr);
+        e.imageView = VK_NULL_HANDLE;
+    }
+    if (e.image != VK_NULL_HANDLE) {
+        vkDestroyImage(device_, e.image, nullptr);
+        e.image = VK_NULL_HANDLE;
+    }
+    if (e.imageMemory != VK_NULL_HANDLE) {
+        vkFreeMemory(device_, e.imageMemory, nullptr);
+        e.imageMemory = VK_NULL_HANDLE;
+    }
+    e.width = 0;
+    e.height = 0;
+    e.stagingSize = 0;
+    e.lastCommitSeq = 0;
+    e.initializedLayout = false;
+}
+
+void VulkanRenderer::destroyWaylandResources() {
+    for (auto& [id, entry] : wlTextures_) {
+        destroyTextureEntry(entry);
+    }
+    wlTextures_.clear();
+
+    if (wlPipeline_ != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device_, wlPipeline_, nullptr);
+        wlPipeline_ = VK_NULL_HANDLE;
+    }
+    if (wlPipelineLayout_ != VK_NULL_HANDLE) {
+        vkDestroyPipelineLayout(device_, wlPipelineLayout_, nullptr);
+        wlPipelineLayout_ = VK_NULL_HANDLE;
+    }
+    if (wlSampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, wlSampler_, nullptr);
+        wlSampler_ = VK_NULL_HANDLE;
+    }
+    if (wlDescPool_ != VK_NULL_HANDLE) {
+        vkDestroyDescriptorPool(device_, wlDescPool_, nullptr);
+        wlDescPool_ = VK_NULL_HANDLE;
+    }
+    if (wlDescLayout_ != VK_NULL_HANDLE) {
+        vkDestroyDescriptorSetLayout(device_, wlDescLayout_, nullptr);
+        wlDescLayout_ = VK_NULL_HANDLE;
+    }
+}
+
+VulkanRenderer::WaylandTextureEntry* VulkanRenderer::getOrCreateWaylandTexture(
+    uint64_t uniqueId, uint32_t w, uint32_t h) {
+    auto it = wlTextures_.find(uniqueId);
+    if (it != wlTextures_.end() && it->second.width == w && it->second.height == h) {
+        return &it->second;
+    }
+    if (it != wlTextures_.end()) {
+        vkDeviceWaitIdle(device_);
+        destroyTextureEntry(it->second);
+    }
+    if (wlTextures_.size() >= kMaxWaylandTextures && it == wlTextures_.end()) {
+        return nullptr;
+    }
+
+    WaylandTextureEntry e{};
+    e.width = w;
+    e.height = h;
+    e.stagingSize = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+
+    VkImageCreateInfo ici{};
+    ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.extent = {w, h, 1};
+    ici.mipLevels = 1;
+    ici.arrayLayers = 1;
+    ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    if (vkCreateImage(device_, &ici, nullptr, &e.image) != VK_SUCCESS) {
+        return nullptr;
+    }
+
+    VkMemoryRequirements imgReq{};
+    vkGetImageMemoryRequirements(device_, e.image, &imgReq);
+    uint32_t imgMemType = findMemoryType(imgReq.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (imgMemType == UINT32_MAX) {
+        destroyTextureEntry(e);
+        return nullptr;
+    }
+    VkMemoryAllocateInfo imgAlloc{};
+    imgAlloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    imgAlloc.allocationSize = imgReq.size;
+    imgAlloc.memoryTypeIndex = imgMemType;
+    if (vkAllocateMemory(device_, &imgAlloc, nullptr, &e.imageMemory) != VK_SUCCESS ||
+        vkBindImageMemory(device_, e.image, e.imageMemory, 0) != VK_SUCCESS) {
+        destroyTextureEntry(e);
+        return nullptr;
+    }
+
+    VkImageViewCreateInfo ivci{};
+    ivci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    ivci.image = e.image;
+    ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    ivci.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ivci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    ivci.subresourceRange.levelCount = 1;
+    ivci.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(device_, &ivci, nullptr, &e.imageView) != VK_SUCCESS) {
+        destroyTextureEntry(e);
+        return nullptr;
+    }
+
+    VkBufferCreateInfo bci{};
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = e.stagingSize;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(device_, &bci, nullptr, &e.stagingBuffer) != VK_SUCCESS) {
+        destroyTextureEntry(e);
+        return nullptr;
+    }
+    VkMemoryRequirements bufReq{};
+    vkGetBufferMemoryRequirements(device_, e.stagingBuffer, &bufReq);
+    uint32_t bufMemType = findMemoryType(
+        bufReq.memoryTypeBits,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (bufMemType == UINT32_MAX) {
+        destroyTextureEntry(e);
+        return nullptr;
+    }
+    VkMemoryAllocateInfo bufAlloc{};
+    bufAlloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    bufAlloc.allocationSize = bufReq.size;
+    bufAlloc.memoryTypeIndex = bufMemType;
+    if (vkAllocateMemory(device_, &bufAlloc, nullptr, &e.stagingMemory) != VK_SUCCESS ||
+        vkBindBufferMemory(device_, e.stagingBuffer, e.stagingMemory, 0) != VK_SUCCESS) {
+        destroyTextureEntry(e);
+        return nullptr;
+    }
+
+    VkDescriptorSetAllocateInfo dsai{};
+    dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dsai.descriptorPool = wlDescPool_;
+    dsai.descriptorSetCount = 1;
+    dsai.pSetLayouts = &wlDescLayout_;
+    if (vkAllocateDescriptorSets(device_, &dsai, &e.descriptorSet) != VK_SUCCESS) {
+        destroyTextureEntry(e);
+        return nullptr;
+    }
+
+    VkDescriptorImageInfo dii{};
+    dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    dii.imageView = e.imageView;
+    dii.sampler = wlSampler_;
+    VkWriteDescriptorSet wds{};
+    wds.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wds.dstSet = e.descriptorSet;
+    wds.dstBinding = 0;
+    wds.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    wds.descriptorCount = 1;
+    wds.pImageInfo = &dii;
+    vkUpdateDescriptorSets(device_, 1, &wds, 0, nullptr);
+
+    auto& stored = wlTextures_[uniqueId];
+    stored = e;
+    return &stored;
+}
+
 RenderFrameResult VulkanRenderer::renderFrame(float timeSec,
                                               uint32_t instanceCount,
-                                              float workloadFactor) {
+                                              float workloadFactor,
+                                              const compositor::CompositorSceneSnapshot* wlScene) {
     RenderFrameResult out{};
     if (!caps_.initialized || swapchain_ == VK_NULL_HANDLE) {
         return out;
@@ -821,8 +1179,105 @@ RenderFrameResult VulkanRenderer::renderFrame(float timeSec,
         vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampQueryPool_, slot * 2);
     }
 
+    // Upload any dirty Wayland SHM surface textures BEFORE entering the render pass.
+    struct DrawLayer {
+        VkDescriptorSet desc = VK_NULL_HANDLE;
+        SurfacePushConstants pc{};
+    };
+    std::vector<DrawLayer> drawLayers;
+
+    if (wlScene && wlPipeline_ != VK_NULL_HANDLE) {
+        for (const auto& layer : wlScene->layers) {
+            if (!layer.shmPixels || layer.width <= 0 || layer.height <= 0) continue;
+            const uint32_t lw = static_cast<uint32_t>(layer.width);
+            const uint32_t lh = static_cast<uint32_t>(layer.height);
+            WaylandTextureEntry* tex = getOrCreateWaylandTexture(layer.uniqueId, lw, lh);
+            if (!tex) continue;
+
+            if (layer.commitSeq != tex->lastCommitSeq || !tex->initializedLayout) {
+                void* mapped = nullptr;
+                if (vkMapMemory(device_, tex->stagingMemory, 0, tex->stagingSize, 0, &mapped) == VK_SUCCESS) {
+                    const size_t dstRow = static_cast<size_t>(lw) * 4u;
+                    const size_t srcRow = static_cast<size_t>(layer.stride > 0 ? layer.stride : lw * 4);
+                    const uint8_t* srcBase = layer.shmPixels->data();
+                    uint8_t* dstBase = static_cast<uint8_t*>(mapped);
+                    for (uint32_t y = 0; y < lh; ++y) {
+                        const size_t sOff = static_cast<size_t>(y) * srcRow;
+                        if (sOff + dstRow <= layer.shmPixels->size()) {
+                            std::memcpy(dstBase + static_cast<size_t>(y) * dstRow, srcBase + sOff, dstRow);
+                        }
+                    }
+                    vkUnmapMemory(device_, tex->stagingMemory);
+                }
+
+                VkImageMemoryBarrier toTransfer{};
+                toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                toTransfer.oldLayout = tex->initializedLayout
+                                           ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                           : VK_IMAGE_LAYOUT_UNDEFINED;
+                toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                toTransfer.image = tex->image;
+                toTransfer.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                toTransfer.srcAccessMask = tex->initializedLayout ? VK_ACCESS_SHADER_READ_BIT : 0;
+                toTransfer.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                vkCmdPipelineBarrier(
+                    cmd,
+                    tex->initializedLayout ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    0, 0, nullptr, 0, nullptr, 1, &toTransfer);
+
+                VkBufferImageCopy region{};
+                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                region.imageExtent = {lw, lh, 1};
+                vkCmdCopyBufferToImage(
+                    cmd, tex->stagingBuffer, tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+                VkImageMemoryBarrier toRead = toTransfer;
+                toRead.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                toRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                toRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                vkCmdPipelineBarrier(
+                    cmd,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    0, 0, nullptr, 0, nullptr, 1, &toRead);
+
+                tex->initializedLayout = true;
+                tex->lastCommitSeq = layer.commitSeq;
+            }
+
+            // Fit layer cleanly inside swapchain preserving aspect ratio (with small desktop margin)
+            const float sw = static_cast<float>(swapchainExtent_.width);
+            const float sh = static_cast<float>(swapchainExtent_.height);
+            const float aspectL = static_cast<float>(lw) / static_cast<float>(lh);
+            const float aspectS = sw / sh;
+            float halfW = 0.86f;
+            float halfH = 0.86f;
+            if (aspectL > aspectS) {
+                halfH = halfW * (aspectS / aspectL);
+            } else {
+                halfW = halfH * (aspectL / aspectS);
+            }
+
+            DrawLayer dl{};
+            dl.desc = tex->descriptorSet;
+            dl.pc.rectNdc[0] = -halfW;
+            dl.pc.rectNdc[1] = -halfH;
+            dl.pc.rectNdc[2] = halfW;
+            dl.pc.rectNdc[3] = halfH;
+            // wl_shm ARGB8888 (0) and XRGB8888 (1) are BGRA in little-endian memory.
+            dl.pc.swizzleBgra = (layer.format == 0u || layer.format == 1u) ? 1u : 0u;
+            dl.pc.hasAlpha = (layer.format == 0u) ? 1u : 0u;
+            drawLayers.push_back(dl);
+        }
+    }
+
     VkClearValue clearColor{};
-    clearColor.color = {{0.04f, 0.06f, 0.10f, 1.0f}};
+    clearColor.color = wlScene ? VkClearColorValue{{0.03f, 0.05f, 0.09f, 1.0f}}
+                               : VkClearColorValue{{0.04f, 0.06f, 0.10f, 1.0f}};
 
     VkRenderPassBeginInfo rpbi{};
     rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -834,7 +1289,6 @@ RenderFrameResult VulkanRenderer::renderFrame(float timeSec,
     rpbi.pClearValues = &clearColor;
 
     vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
 
     VkViewport vp{};
     vp.x = 0.0f;
@@ -848,22 +1302,50 @@ RenderFrameResult VulkanRenderer::renderFrame(float timeSec,
     VkRect2D scissor{{0, 0}, swapchainExtent_};
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-    PushConstants pc{};
-    pc.resolution[0] = static_cast<float>(swapchainExtent_.width);
-    pc.resolution[1] = static_cast<float>(swapchainExtent_.height);
-    pc.timeSec = timeSec;
-    pc.workloadFactor = workloadFactor;
-    pc.instanceCount = std::max(1u, instanceCount);
-    pc.preTransformMode = 0u;
-    vkCmdPushConstants(
-        cmd,
-        pipelineLayout_,
-        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-        0,
-        sizeof(pc),
-        &pc);
+    if (wlScene && wlPipeline_ != VK_NULL_HANDLE) {
+        // Draw subtle backdrop when no Wayland client surface is committed yet.
+        if (drawLayers.empty()) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+            PushConstants pc{};
+            pc.resolution[0] = static_cast<float>(swapchainExtent_.width);
+            pc.resolution[1] = static_cast<float>(swapchainExtent_.height);
+            pc.timeSec = timeSec;
+            pc.workloadFactor = 2.0f;
+            pc.instanceCount = 2u;
+            vkCmdPushConstants(
+                cmd, pipelineLayout_,
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                0, sizeof(pc), &pc);
+            vkCmdDraw(cmd, 6, 2u, 0, 0);
+        } else {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, wlPipeline_);
+            for (const auto& dl : drawLayers) {
+                vkCmdBindDescriptorSets(
+                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, wlPipelineLayout_,
+                    0, 1, &dl.desc, 0, nullptr);
+                vkCmdPushConstants(
+                    cmd, wlPipelineLayout_,
+                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                    0, sizeof(dl.pc), &dl.pc);
+                vkCmdDraw(cmd, 6, 1, 0, 0);
+            }
+        }
+    } else {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+        PushConstants pc{};
+        pc.resolution[0] = static_cast<float>(swapchainExtent_.width);
+        pc.resolution[1] = static_cast<float>(swapchainExtent_.height);
+        pc.timeSec = timeSec;
+        pc.workloadFactor = workloadFactor;
+        pc.instanceCount = std::max(1u, instanceCount);
+        pc.preTransformMode = 0u;
+        vkCmdPushConstants(
+            cmd, pipelineLayout_,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(pc), &pc);
+        vkCmdDraw(cmd, 6, pc.instanceCount, 0, 0);
+    }
 
-    vkCmdDraw(cmd, 6, pc.instanceCount, 0, 0);
     vkCmdEndRenderPass(cmd);
 
     if (timestampQueryPool_ != VK_NULL_HANDLE) {

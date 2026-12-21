@@ -7,7 +7,10 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+#include "zapexy/compositor/CompositorTypes.h"
 
 namespace zapexy {
 
@@ -73,7 +76,8 @@ public:
 
     RenderFrameResult renderFrame(float timeSec,
                                   uint32_t instanceCount,
-                                  float workloadFactor);
+                                  float workloadFactor,
+                                  const compositor::CompositorSceneSnapshot* wlScene = nullptr);
 
     const VulkanCapabilities& capabilities() const { return caps_; }
     VkDevice device() const { return device_; }
@@ -83,6 +87,7 @@ public:
 
 private:
     static constexpr uint32_t kMaxFramesInFlight = 2;
+    static constexpr uint32_t kMaxWaylandTextures = 16;
 
     struct PushConstants {
         float resolution[2];
@@ -93,6 +98,27 @@ private:
         float reserved[2];
     };
 
+    struct SurfacePushConstants {
+        float rectNdc[4];
+        uint32_t swizzleBgra;
+        uint32_t hasAlpha;
+        float pad[2];
+    };
+
+    struct WaylandTextureEntry {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint64_t lastCommitSeq = 0;
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory imageMemory = VK_NULL_HANDLE;
+        VkImageView imageView = VK_NULL_HANDLE;
+        VkBuffer stagingBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+        size_t stagingSize = 0;
+        VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+        bool initializedLayout = false;
+    };
+
     bool createInstance();
     bool pickPhysicalDevice();
     bool createDevice();
@@ -101,6 +127,11 @@ private:
     void destroySwapchain();
     bool createRenderPass();
     bool createPipeline();
+    bool createWaylandPipeline();
+    void destroyWaylandResources();
+    uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) const;
+    WaylandTextureEntry* getOrCreateWaylandTexture(uint64_t uniqueId, uint32_t w, uint32_t h);
+    void destroyTextureEntry(WaylandTextureEntry& e);
     bool createFramebuffers();
     bool createCommandResources();
     bool createSyncObjects();
@@ -123,6 +154,14 @@ private:
     VkRenderPass renderPass_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+
+    // Stage 3 Wayland surface compositing pipeline
+    VkDescriptorSetLayout wlDescLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool wlDescPool_ = VK_NULL_HANDLE;
+    VkSampler wlSampler_ = VK_NULL_HANDLE;
+    VkPipelineLayout wlPipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline wlPipeline_ = VK_NULL_HANDLE;
+    std::unordered_map<uint64_t, WaylandTextureEntry> wlTextures_;
 
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, kMaxFramesInFlight> commandBuffers_{};

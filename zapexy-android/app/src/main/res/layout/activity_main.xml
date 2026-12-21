@@ -113,7 +113,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="ZAPEXY GRAPHICS CORE (STAGE 0)"
+                        android:text="ZAPEXY DISPLAY ENGINE (STAGE 3)"
                         android:textColor="@color/zapexy_accent"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -316,6 +316,36 @@
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="Probe Root (KSU)"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnWaylandMode"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Wayland: OFF"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDemoClient"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="WL Demo: OFF"
                         android:textSize="11sp" />
                 </LinearLayout>
 

@@ -170,4 +170,74 @@ Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeGetDiagnosticsJson(
     return env->NewStringUTF(engine->buildDiagnosticsJson().c_str());
 }
 
+JNIEXPORT jboolean JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeStartCompositor(
+    JNIEnv* env, jobject, jlong handle, jstring ipcDir) {
+    auto* engine = fromHandle(handle);
+    if (!engine || !ipcDir) return JNI_FALSE;
+    const char* path = env->GetStringUTFChars(ipcDir, nullptr);
+    const bool ok = path ? engine->startCompositor(path) : false;
+    if (path) env->ReleaseStringUTFChars(ipcDir, path);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeStopCompositor(
+    JNIEnv*, jobject, jlong handle) {
+    auto* engine = fromHandle(handle);
+    if (engine) engine->stopCompositor();
+}
+
+JNIEXPORT void JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeSetCompositorMode(
+    JNIEnv*, jobject, jlong handle, jboolean enabled) {
+    auto* engine = fromHandle(handle);
+    if (engine) engine->setCompositorMode(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeSetDemoClientEnabled(
+    JNIEnv*, jobject, jlong handle, jboolean enabled) {
+    auto* engine = fromHandle(handle);
+    if (engine) engine->setDemoClientEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeSetOutputFullscreen(
+    JNIEnv*, jobject, jlong handle, jboolean fullscreen) {
+    auto* engine = fromHandle(handle);
+    if (engine) engine->setOutputFullscreen(fullscreen == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeOnTouchEvent(
+    JNIEnv*, jobject, jlong handle, jint action, jint pointerId, jfloat x, jfloat y, jlong timeMs) {
+    auto* engine = fromHandle(handle);
+    if (engine) engine->onTouchEvent(action, pointerId, x, y, static_cast<uint32_t>(timeMs));
+}
+
+JNIEXPORT void JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeOnPointerEvent(
+    JNIEnv*, jobject, jlong handle, jint action, jfloat x, jfloat y, jint button, jlong timeMs, jfloat scrollY) {
+    auto* engine = fromHandle(handle);
+    if (engine) {
+        engine->onPointerEvent(action, x, y, static_cast<uint32_t>(button), static_cast<uint32_t>(timeMs), scrollY);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeOnKeyEvent(
+    JNIEnv*, jobject, jlong handle, jint action, jint keycode, jlong timeMs) {
+    auto* engine = fromHandle(handle);
+    if (engine) engine->onKeyEvent(action, static_cast<uint32_t>(keycode), static_cast<uint32_t>(timeMs));
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_zapexy_core_nativebridge_NativeDisplayEngine_nativeGetCompositorStatsJson(
+    JNIEnv* env, jobject, jlong handle) {
+    auto* engine = fromHandle(handle);
+    if (!engine) return env->NewStringUTF("{}");
+    return env->NewStringUTF(engine->getCompositorStatsJson().c_str());
+}
+
 } // extern "C"

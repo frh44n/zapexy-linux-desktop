@@ -55,6 +55,8 @@ class MainActivity : AppCompatActivity() {
     private var selectedModeIndex = 0
     private var isFullscreenMode = true
     private var isHudVisible = true
+    private var isWaylandMode = false
+    private var isDemoClientOn = false
 
     private enum class WorkloadPreset(val windows: Int, val octaves: Float, val label: String) {
         DESKTOP(10, 6f, "Desktop (10)"),
@@ -85,6 +87,8 @@ class MainActivity : AppCompatActivity() {
 
         nativeEngine = NativeDisplayEngine()
         displayModeManager = DisplayModeManager(this)
+        val ipcDir = java.io.File(filesDir, "zapexy_ipc").apply { mkdirs() }.absolutePath
+        nativeEngine.startCompositor(ipcDir)
 
         binding.surfaceView.engine = nativeEngine
         binding.surfaceView.onSurfaceSizeUpdated = { w, h ->
@@ -243,6 +247,46 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnWaylandMode.setOnClickListener {
+            isWaylandMode = !isWaylandMode
+            if (isWaylandMode && currentBackend != GraphicsBackend.VULKAN) {
+                currentBackend = GraphicsBackend.VULKAN
+                binding.btnBackend.text = "Backend: ${currentBackend.label}"
+                nativeEngine.setBackend(currentBackend)
+            }
+            nativeEngine.setCompositorMode(isWaylandMode)
+            binding.btnWaylandMode.text = if (isWaylandMode) "Wayland: ON" else "Wayland: OFF"
+            if (!isWaylandMode && isDemoClientOn) {
+                isDemoClientOn = false
+                nativeEngine.setDemoClientEnabled(false)
+                binding.btnDemoClient.text = "WL Demo: OFF"
+            }
+            binding.tvProbeStatus.text = if (isWaylandMode) {
+                "Stage 3 Compositor active! Tap WL Demo: ON or connect a Wayland client."
+            } else {
+                "Returned to Stage 0 Graphics Core benchmark scene."
+            }
+        }
+
+        binding.btnDemoClient.setOnClickListener {
+            isDemoClientOn = !isDemoClientOn
+            if (isDemoClientOn && !isWaylandMode) {
+                isWaylandMode = true
+                currentBackend = GraphicsBackend.VULKAN
+                binding.btnBackend.text = "Backend: ${currentBackend.label}"
+                nativeEngine.setBackend(currentBackend)
+                nativeEngine.setCompositorMode(true)
+                binding.btnWaylandMode.text = "Wayland: ON"
+            }
+            nativeEngine.setDemoClientEnabled(isDemoClientOn)
+            binding.btnDemoClient.text = if (isDemoClientOn) "WL Demo: ON" else "WL Demo: OFF"
+            binding.tvProbeStatus.text = if (isDemoClientOn) {
+                "Local Wayland client connected to wayland-zapexy. Touch screen to test wl_touch!"
+            } else {
+                "Local Wayland demo client disconnected."
+            }
+        }
+
         binding.btnExportReport.setOnClickListener {
             uiScope.launch {
                 val diagJson = withContext(Dispatchers.IO) {
@@ -277,6 +321,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyLayoutMode(fullscreen: Boolean) {
         isFullscreenMode = fullscreen
+        nativeEngine.setOutputFullscreen(fullscreen)
         applySystemBarsVisibility()
 
         val lp = FrameLayout.LayoutParams(
@@ -476,6 +521,25 @@ class MainActivity : AppCompatActivity() {
                             s.totalFrames
                         )
                     )
+                    if (isWaylandMode) {
+                        appendLine()
+                        try {
+                            val wl = org.json.JSONObject(nativeEngine.getCompositorStatsJson())
+                            append(
+                                String.format(
+                                    Locale.US,
+                                    "Wayland  : clients=%d surf=%d commits=%d touch=%d\nTitle    : %s",
+                                    wl.optInt("clients"),
+                                    wl.optInt("surfaces"),
+                                    wl.optLong("commits"),
+                                    wl.optLong("inputs"),
+                                    wl.optString("title", "-")
+                                )
+                            )
+                        } catch (_: Exception) {
+                            append("Wayland  : initializing...")
+                        }
+                    }
                     if (s.error.isNotEmpty()) {
                         appendLine()
                         append("Error    : ${s.error}")

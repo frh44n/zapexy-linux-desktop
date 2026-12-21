@@ -134,6 +134,44 @@ class NativeDisplayEngine {
         return nativeGetDiagnosticsJson(nativeHandle)
     }
 
+    fun startCompositor(ipcDir: String): Boolean {
+        if (nativeHandle == 0L) return false
+        return nativeStartCompositor(nativeHandle, ipcDir)
+    }
+
+    fun stopCompositor() {
+        if (nativeHandle != 0L) nativeStopCompositor(nativeHandle)
+    }
+
+    fun setCompositorMode(enabled: Boolean) {
+        if (nativeHandle != 0L) nativeSetCompositorMode(nativeHandle, enabled)
+    }
+
+    fun setDemoClientEnabled(enabled: Boolean) {
+        if (nativeHandle != 0L) nativeSetDemoClientEnabled(nativeHandle, enabled)
+    }
+
+    fun setOutputFullscreen(fullscreen: Boolean) {
+        if (nativeHandle != 0L) nativeSetOutputFullscreen(nativeHandle, fullscreen)
+    }
+
+    fun sendTouchEvent(action: Int, pointerId: Int, x: Float, y: Float, timeMs: Long) {
+        if (nativeHandle != 0L) nativeOnTouchEvent(nativeHandle, action, pointerId, x, y, timeMs)
+    }
+
+    fun sendPointerEvent(action: Int, x: Float, y: Float, button: Int, timeMs: Long, scrollY: Float = 0f) {
+        if (nativeHandle != 0L) nativeOnPointerEvent(nativeHandle, action, x, y, button, timeMs, scrollY)
+    }
+
+    fun sendKeyEvent(action: Int, evdevKeycode: Int, timeMs: Long) {
+        if (nativeHandle != 0L) nativeOnKeyEvent(nativeHandle, action, evdevKeycode, timeMs)
+    }
+
+    fun getCompositorStatsJson(): String {
+        if (nativeHandle == 0L) return "{}"
+        return nativeGetCompositorStatsJson(nativeHandle)
+    }
+
     private external fun nativeCreate(): Long
     private external fun nativeDestroy(handle: Long)
     private external fun nativeOnSurfaceCreated(handle: Long, surface: Surface, width: Int, height: Int)
@@ -151,4 +189,13 @@ class NativeDisplayEngine {
     private external fun nativeRunAhbProbe(handle: Long)
     private external fun nativeGetHudSummary(handle: Long): String
     private external fun nativeGetDiagnosticsJson(handle: Long): String
+    private external fun nativeStartCompositor(handle: Long, ipcDir: String): Boolean
+    private external fun nativeStopCompositor(handle: Long)
+    private external fun nativeSetCompositorMode(handle: Long, enabled: Boolean)
+    private external fun nativeSetDemoClientEnabled(handle: Long, enabled: Boolean)
+    private external fun nativeSetOutputFullscreen(handle: Long, fullscreen: Boolean)
+    private external fun nativeOnTouchEvent(handle: Long, action: Int, pointerId: Int, x: Float, y: Float, timeMs: Long)
+    private external fun nativeOnPointerEvent(handle: Long, action: Int, x: Float, y: Float, button: Int, timeMs: Long, scrollY: Float)
+    private external fun nativeOnKeyEvent(handle: Long, action: Int, keycode: Int, timeMs: Long)
+    private external fun nativeGetCompositorStatsJson(handle: Long): String
 }

@@ -85,4 +85,63 @@ class ZapexySurfaceView @JvmOverloads constructor(
         engine?.onSurfaceDestroyed()
         surfaceCreatedSent = false
     }
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        val eng = engine ?: return super.onTouchEvent(event)
+        val actionMasked = event.actionMasked
+        val actionIdx = event.actionIndex
+        val t = event.eventTime
+
+        if (event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
+            when (actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> eng.sendPointerEvent(1, event.x, event.y, 0x110, t)
+                android.view.MotionEvent.ACTION_UP -> eng.sendPointerEvent(2, event.x, event.y, 0x110, t)
+                android.view.MotionEvent.ACTION_MOVE -> eng.sendPointerEvent(0, event.x, event.y, 0, t)
+            }
+            return true
+        }
+
+        when (actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN,
+            android.view.MotionEvent.ACTION_POINTER_DOWN,
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_POINTER_UP -> {
+                val id = event.getPointerId(actionIdx)
+                eng.sendTouchEvent(actionMasked, id, event.getX(actionIdx), event.getY(actionIdx), t)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until event.pointerCount) {
+                    eng.sendTouchEvent(actionMasked, event.getPointerId(i), event.getX(i), event.getY(i), t)
+                }
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                eng.sendTouchEvent(actionMasked, 0, 0f, 0f, t)
+            }
+        }
+        return true
+    }
+
+    override fun onGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        val eng = engine ?: return super.onGenericMotionEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_HOVER_MOVE) {
+            eng.sendPointerEvent(0, event.x, event.y, 0, event.eventTime)
+            return true
+        }
+        if (event.actionMasked == android.view.MotionEvent.ACTION_SCROLL) {
+            val vScroll = event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL)
+            eng.sendPointerEvent(3, event.x, event.y, 0, event.eventTime, -vScroll * 15f)
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        engine?.sendKeyEvent(0, event.scanCode.takeIf { it > 0 } ?: keyCode, event.eventTime)
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        engine?.sendKeyEvent(1, event.scanCode.takeIf { it > 0 } ?: keyCode, event.eventTime)
+        return super.onKeyUp(keyCode, event)
+    }
 }

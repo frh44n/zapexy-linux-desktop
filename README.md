@@ -19,11 +19,11 @@ ZAPEXY/
 ## Current Status
 - **Stage 0 (`zapexy-android/`):** **PASSED on Xiaomi Pad 6 (`pipa`)** — `0.1.1-stage0-fix` verified **`143.8 FPS`** Vulkan `FIFO`, **`350.2 FPS`** Vulkan `MAILBOX`, `AHardwareBuffer` + `EGLImage` + `VkImage` + `ASurfaceControl` **PASS**, `/dev/kgsl-3d0` + `/dev/ion` confirmed (`msm_drm` display-only on `/dev/dri/*`).
 - **Stage 1 (`zapexy-linux/`):** **Built & host-verified** — `dist/zapexy-pipa-base-arm64.tar.zst` (`175 MiB`, 148 packages, 17 kernel/firmware packages pruned, `BrokenDeps=0`).
-- **Stage 2 (`zapexy-runtime/`):** **Built & host-verified** — `dist/zapexy-rootd-arm64` (`408 KB`, zero-dep Rust ARM64 Android PIE, `SO_PEERCRED` IPC, isolated mounts, SHA-256 rootfs verifier, 8/8 unit tests). Pending live chroot smoke-test on `pipa`.
+- **Stage 2 (`zapexy-runtime/`):** **PASSED on Xiaomi Pad 6 (`pipa`)** — `dist/zapexy-rootd-arm64` (`408 KB`, zero-dep Rust ARM64 Android PIE); verified real kernel `4.19.325-cip136-st20-perf-g3c936b1dffdb`, SHA-256 rootfs install, `firstboot`, `sysinfo`, `verify-userspace`, `pacman v7.1.0`, and clean 15-mount reverse unmount.
+- **Stage 3 (`zapexy-compositor/` + `zapexy-android/`):** **Built & host-verified** — `ZapexyCompositor` embedded in `0.3.0-stage3` APK (`libzapexy_gfx.so`), `AHardwareBuffer` triple-buffer pool + `SCM_RIGHTS` broker, Vulkan BGRA/RGBA surface pipeline @ 144 Hz, touch/pointer/keyboard forwarding, and `libwayland-client` `1.22.0` compliance suite **PASSED**. Pending on-device validation on `pipa`.
 
 Next in roadmap order:
-- **Stage 3 (`zapexy-compositor/`):** `ZapexyCompositor` (Vulkan + Android-owned `AHardwareBuffer` pool + `ASurfaceControl` + Wayland host)
-- **Stage 4–7:** KDE Plasma 6 integration, audio/input/hardware, profiling, and production APK UX
+- **Stage 4–7:** KDE Plasma 6 integration (`kwin_wayland` nested inside `ZapexyCompositor`), audio/input/hardware, profiling, and production APK UX
 
 ## Quick Start
 
@@ -33,6 +33,7 @@ See:
 - [Stage 0 Build & Validation Guide](zapexy-documentation/03_STAGE0_BUILD_AND_VALIDATION.md)
 - [Stage 1 Arch Linux ARM64 Rootfs Report](zapexy-documentation/04_STAGE1_ARCH_ROOTFS.md)
 - [Stage 2 Privileged Runtime Report](zapexy-documentation/05_STAGE2_PRIVILEGED_RUNTIME.md)
+- [Stage 3 Native Display Integration Report](zapexy-documentation/06_STAGE3_WAYLAND_COMPOSITOR.md)
 
 ```bash
 # Stage 0 APK
@@ -43,4 +44,7 @@ See:
 
 # Stage 2 Rust privileged supervisor (ARM64 Android)
 ./zapexy-build-system/build_stage2.sh
+
+# Stage 3 ZapexyCompositor host tests + APK (0.3.0-stage3)
+./zapexy-build-system/build_stage3.sh
 ```
