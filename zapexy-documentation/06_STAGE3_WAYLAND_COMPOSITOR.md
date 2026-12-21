@@ -1,6 +1,6 @@
 # ZAPEXY Stage 3 — Native Display Integration (`ZapexyCompositor`)
 
-**Status:** Built & host-verified against real `libwayland-client` `1.22.0`; **APK (`0.3.0-stage3`) ready for live Xiaomi Pad 6 (`pipa`) validation**.
+**Status:** **PASSED on Xiaomi Pad 6 (`pipa`)** (`0.3.1-stage3-fix`, `2026-12-21`) — live `ZapexyCompositor` Wayland server, `wl_shm` compositing on Adreno 650 Vulkan, windowed resize (`1415×1147` in landscape `90°`), and `wl_touch` roundtrip verified empirically. *(Cross-chroot IPC bridge and Path A/B KGSL GPU benchmarks pending next.)*
 
 ---
 
@@ -66,4 +66,23 @@ Wayland Client (in-APK demo, chroot Arch apps, or Stage 4 kwin_wayland)
    - Touching/dragging inside the window produces live golden ripple rings (proving Android `MotionEvent` → `ZapexyCompositor` `wl_touch` → `DemoWaylandClient` → `wl_shm` → Vulkan `Adreno 650` roundtrip).
    - Toggle **`View: Fullscreen` ↔ `View: Windowed`** and rotate tablet; verify window scales cleanly without crashing.
 
-**Pending next:** Real on-device Stage 3 validation, cross-chroot `zapexy-rootd` IPC socket forwarding into `/run/user/1000/wayland-zapexy`, Path A (`virglrenderer`/Venus) vs Path B (Turnip/Freedreno KGSL + `AHardwareBuffer` prime FD) hardware benchmark, and **Stage 4 (KDE Plasma 6 / `kwin_wayland`)**.
+**Pending next:** Cross-chroot `zapexy-rootd` IPC socket forwarding into `/run/user/1000/wayland-zapexy`, Path A (`virglrenderer`/Venus) vs Path B (Turnip/Freedreno KGSL + `AHardwareBuffer` prime FD) hardware benchmark, and **Stage 4 (KDE Plasma 6 / `kwin_wayland`)**.
+
+---
+
+## 5. Verified On-Device Validation Results (Xiaomi Pad 6 / `pipa`, 2026-12-21)
+Executed on physical hardware (`0.3.1-stage3-fix`, `versionCode=4`, `OPPO OPD2515` / `pipa`, `SM8250`, Android 17 API 37, KernelSU `uid=0` `u:r:ksu:s0`, SELinux `Enforcing`):
+- **Viewport & Refresh:** `1415×1147` (windowed mode, rotation `90°`), active mode `1800×2880 @ 144 Hz`, Choreographer measured **`142.63 Hz`**.
+- **Vulkan / `VK_SUBOPTIMAL_KHR` Fix Verified:** Landscape `90°` windowed rendering sustained **`16,610` total frames** cleanly (`CPU Submit = 0.505 ms`, **`HW GPU Exec = 0.367 ms`**, `Avg Interval = 0.82 ms`, `P95 = 2.49 ms`, `P99 = 3.53 ms`, `1214.1 FPS` uncapped/mailbox or decoupled present; `0` errors).
+- **AHB & `ASurfaceControl` Probe:** `AHB Allocate=true`, `EGLImage Import=true`, `Vulkan AHB Import=true`, `ASurfaceControl Tx=true` (`12.8583 ms`), `DMA_BUF_BIT_EXT importable=false`.
+- **Stage 3 `ZapexyCompositor` Live Telemetry:**
+  - `Running: true | Wayland Mode: true | Demo Client: true`
+  - Socket: `/data/user/0/org.zapexy.core/files/zapexy_ipc/wayland-zapexy`
+  - AHB Broker: `/data/user/0/org.zapexy.core/files/zapexy_ipc/zapexy-ahb-broker.sock`
+  - `Clients / Surfaces / Toplevels: 1 / 1 / 1`
+  - `Commits: total=854, shm=854, dmabuf=0, rejected=0`
+  - `Inputs Dispatched: 161 | Demo Frames: 854 | Demo Touches: 104`
+  - `Client Title: ZAPEXY Live Wayland Client | Error: ''`
+
+*(Notes: Automated `Bench Sweep (8s)` was not included in this exported report; `dmabuf=0` because the in-APK demo client exercises `wl_shm` — Path B `AHardwareBuffer` prime FD / KGSL and cross-chroot socket wiring are the next step before/with Stage 4 KDE Plasma 6.)*
+
