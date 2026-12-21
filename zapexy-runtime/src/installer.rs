@@ -177,7 +177,26 @@ pub fn apply_overlay_verified(
 
     let arch_str = archive_path.to_string_lossy().to_string();
     let rootfs_str = cfg.rootfs_dir.to_string_lossy().to_string();
+    let is_plain_tar = arch_str.ends_with(".tar");
     let is_gzip = arch_str.ends_with(".tar.gz") || arch_str.ends_with(".tgz");
+
+    if is_plain_tar {
+        let tar_gnu = Command::new("tar")
+            .args(["-xpf", &arch_str, "--numeric-owner", "-C", &rootfs_str])
+            .status();
+        if matches!(tar_gnu, Ok(st) if st.success()) {
+            return Ok(actual);
+        }
+        let tar_toy = Command::new("tar")
+            .args(["-xf", &arch_str, "-C", &rootfs_str])
+            .status()
+            .map_err(|e| format!("tar overlay extract failed: {}", e))?;
+        return if tar_toy.success() {
+            Ok(actual)
+        } else {
+            Err(format!("tar overlay extraction failed (exit={:?})", tar_toy.code()))
+        };
+    }
 
     if is_gzip {
         // Android built-in toybox tar supports `-xzf` and `-C` without needing Termux or zstd.
