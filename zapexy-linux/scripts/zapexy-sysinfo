@@ -14,7 +14,7 @@ echo "Kernel: $(uname -r)"
 echo "User:   $(id)"
 echo "glibc:  $(ldd --version 2>&1 | head -n 1 || true)"
 if command -v pacman >/dev/null 2>&1; then
-    echo "pacman: $(pacman --version 2>&1 | head -n 1 || true)"
+    echo "pacman: $(pacman --version 2>&1 | grep -m1 'Pacman v' | sed 's/^[[:space:]]*//' || true)"
     echo "Pkgs:   $(pacman -Qq 2>/dev/null | wc -l || echo 0)"
 fi
 echo ""

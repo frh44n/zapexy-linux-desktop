@@ -215,4 +215,7 @@ Sources:
 
 *Verified `renderD128` finding:* Both `/dev/dri/card0` and `/dev/dri/renderD128` bind to `msm_drm` (`qcom,mdss_mdp@ae00000` / `qcom,sde-kms` — display controller only). Therefore, **Linux chroot GPU acceleration MUST use `/dev/kgsl-3d0` (Mesa KGSL backend)**, and **Android `SurfaceFlinger` retains sole ownership of the MDSS display controller**.
 
+*Verified kernel version (Stage 2 root probe, 2026-12-21):* From root (`zapexy-rootd probe` and inside the chroot), `/proc/sys/kernel/osrelease` reports **`4.19.325-cip136-st20-perf-g3c936b1dffdb`** (`aarch64`), consistent with the presence of `/dev/ion` and absence of `/dev/dma_heap`. The `5.10.325` string seen earlier in the untrusted app sandbox was spoofed/filtered.
+
+
 

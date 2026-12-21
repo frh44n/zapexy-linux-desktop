@@ -2,7 +2,8 @@
 
 **Deliverable:** `dist/zapexy-rootd-arm64` (`408 KB`, `aarch64-linux-android` API 30+)  
 **SHA-256:** `b7b154d6facbb7337e0cad768ee489013b2cd8ee5e5800ae3a50b042392e28a0`  
-**Status:** Built, unit-tested, and IPC-verified on Linux x86_64 host; **pending live ARM64 chroot smoke-test on Xiaomi Pad 6 (`pipa`)**.
+**Status:** **PASSED** — Built, unit-tested, and IPC-verified on Linux x86_64 host; **ARM64 chroot `probe`, `install`, `smoke-test`, and clean reverse unmount PASSED on physical Xiaomi Pad 6 (`pipa`)** (`2026-12-21`).
+
 
 ---
 
@@ -60,3 +61,25 @@ chmod 0755 /data/local/tmp/zapexy_stage2/zapexy-rootd
 '
 ```
 *(If Android's built-in `tar` lacks zstd support, run Termux's `tar`/`zstd` or let `test_stage2_on_device.sh` verify extraction.)*
+
+---
+
+## 4. Verified On-Device Validation Results (Xiaomi Pad 6 / `pipa`, 2026-12-21)
+Executed on physical hardware under KernelSU (`uid=0`, SELinux `Enforcing`):
+- **`zapexy-rootd probe`:** `PASS`
+  - Real kernel: **`4.19.325-cip136-st20-perf-g3c936b1dffdb`** (`aarch64`) *(note: untrusted app sandbox previously observed `5.10.325`)*
+  - `selinux`: `Enforcing`
+  - `kgsl`: `true` (`Adreno650v3`, `670000000` Hz)
+  - `ion`: `true`, `dmaHeap`: `false`
+  - `driCard0Driver`: `msm_drm`, `driRenderDriver`: `msm_drm`
+- **`zapexy-rootd install`:** `PASS` — verified SHA-256 of `zapexy-pipa-base-arm64.tar.zst` and extracted to `/data/local/zapexy/rootfs`.
+- **`zapexy-rootd smoke-test`:** `PASS` (`==> Stage 2 smoke-test PASSED!`)
+  - **`firstboot`:** generated `en_US.UTF-8` locale, created Android paranoid-network & graphics groups, created unprivileged user `zapexy` (`uid=1000`), initialized pacman keyring and trusted `archlinuxarm.gpg`.
+  - **`sysinfo` (`exit=0`):** `Arch: aarch64`, `glibc: ldd (GNU libc) 2.43`, `Pkgs: 148`, `/dev/kgsl-3d0` `[OK]` (`666`), `/dev/ion` `[OK]` (`664`), `/dev/dma_heap/system` & `/dev/dri/*` properly absent, Wayland/KGSL env set. *(Minor cosmetic note: `pacman:` line in `zapexy-sysinfo` printed blank.)*
+  - **`verify-userspace` (`exit=0`):** ran as `uid=1000(zapexy)` with groups `aid_graphics(1003), aid_input(1004), aid_audio(1005), aid_inet(3003), aid_net_raw(3004)`; `/dev/kgsl-3d0` and `/dev/ion` visible inside isolated chroot.
+  - **`pacman-version` (`exit=0`):** `Pacman v7.1.0 - libalpm v16.0.1`.
+  - **Teardown:** `Unmounted 15 mountpoint(s)`.
+- **`zapexy-rootd status`:** `rootfs_dir=/data/local/zapexy/rootfs rootfs_present=true active_mounts=0`.
+
+**Remaining (not yet tested on device):** Unix-socket IPC daemon mode (`serve` / `ping-daemon` / `--watch-pid`) integrated with the Android APK, and live outbound `check-network` test.
+
