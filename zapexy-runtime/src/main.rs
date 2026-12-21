@@ -10,7 +10,7 @@ mod sys;
 
 use crate::auth::recommended_ksu_sepolicy_rules;
 use crate::config::RuntimeConfig;
-use crate::installer::{install_rootfs_verified, run_hardware_probe};
+use crate::installer::{apply_overlay_verified, install_rootfs_verified, run_hardware_probe};
 use crate::mounts::{active_zapexy_mounts, mount_all, unmount_all};
 use crate::process::{AllowedAction, ProcessSupervisor};
 use crate::protocol::{
@@ -32,14 +32,16 @@ fn print_usage() {
            zapexy-rootd status [--base-dir DIR]\n\
            zapexy-rootd sepolicy\n\
            zapexy-rootd install --archive PATH --sha256 HEX [--base-dir DIR]\n\
-           zapexy-rootd mount [--base-dir DIR]\n\
-           zapexy-rootd exec --action ACTION [--base-dir DIR]\n\
+           zapexy-rootd apply-overlay --archive PATH --sha256 HEX [--base-dir DIR]\n\
+           zapexy-rootd mount [--base-dir DIR] [--ipc-dir DIR]\n\
+           zapexy-rootd exec --action ACTION [--base-dir DIR] [--ipc-dir DIR]\n\
            zapexy-rootd smoke-test [--base-dir DIR]\n\
            zapexy-rootd stop [--base-dir DIR]\n\
-           zapexy-rootd serve [--base-dir DIR] [--allow-uid UID] [--watch-pid PID]\n\
+           zapexy-rootd serve [--base-dir DIR] [--ipc-dir DIR] [--allow-uid UID] [--watch-pid PID]\n\
            zapexy-rootd ping-daemon [--socket PATH]\n\n\
          ALLOWED ACTIONS:\n\
-           firstboot | sysinfo | pacman-version | verify-userspace | check-network",
+           firstboot | sysinfo | pacman-version | verify-userspace | check-network |\n\
+           wl-probe | install-kde | start-kde | start-kde-kgsl | stop-kde | kde-status",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -60,6 +62,9 @@ fn build_config(args: &[String]) -> Result<RuntimeConfig, String> {
         Some(dir) => RuntimeConfig::from_base_dir(PathBuf::from(dir)),
         None => RuntimeConfig::default(),
     };
+    if let Some(ipc) = flag_value(args, "--ipc-dir") {
+        cfg.set_external_ipc_dir(PathBuf::from(ipc));
+    }
     if let Some(sock) = flag_value(args, "--socket") {
         cfg.socket_path = PathBuf::from(sock);
     }
@@ -110,10 +115,14 @@ fn run(args: &[String]) -> Result<(), String> {
             let cfg = build_config(rest)?;
             let mounts = active_zapexy_mounts(&cfg);
             let rootfs_ok = cfg.rootfs_dir.join("usr/bin/bash").exists();
+            let kde_ok = cfg.rootfs_dir.join("usr/bin/kwin_wayland").exists();
+            let overlay_ok = cfg.rootfs_dir.join("usr/local/bin/zapexy-plasma-session").exists();
             println!(
-                "rootfs_dir={} rootfs_present={} active_mounts={}",
+                "rootfs_dir={} rootfs_present={} overlay_present={} kde_present={} active_mounts={}",
                 cfg.rootfs_dir.display(),
                 rootfs_ok,
+                overlay_ok,
+                kde_ok,
                 mounts.len()
             );
             for m in mounts {
@@ -129,6 +138,14 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", ok_response(&format!("\"sha256\":\"{}\"", hash)));
             Ok(())
         }
+        "apply-overlay" => {
+            let cfg = build_config(rest)?;
+            let archive = flag_value(rest, "--archive").ok_or("--archive is required")?;
+            let sha = flag_value(rest, "--sha256").ok_or("--sha256 is required")?;
+            let hash = apply_overlay_verified(&cfg, std::path::Path::new(&archive), &sha)?;
+            println!("{}", ok_response(&format!("\"overlay_sha256\":\"{}\"", hash)));
+            Ok(())
+        }
         "mount" => {
             let cfg = build_config(rest)?;
             let r = mount_all(&cfg)?;
@@ -141,7 +158,12 @@ fn run(args: &[String]) -> Result<(), String> {
             let action = AllowedAction::parse(&action_name)
                 .ok_or_else(|| format!("disallowed action '{}'", action_name))?;
             let mut sup = ProcessSupervisor::new();
-            let out = sup.run_allowed_action(&cfg, action, Duration::from_secs(60))?;
+            let timeout = match action {
+                AllowedAction::InstallKde => Duration::from_secs(1800),
+                AllowedAction::StartKde | AllowedAction::StartKdeKgsl => Duration::from_secs(86400),
+                _ => Duration::from_secs(60),
+            };
+            let out = sup.run_allowed_action(&cfg, action, timeout)?;
             println!("{}", ok_response(&format_exec_json(&out)));
             Ok(())
         }

@@ -44,10 +44,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var nativeEngine: NativeDisplayEngine
     private lateinit var displayModeManager: DisplayModeManager
+    private lateinit var kdeBridge: org.zapexy.core.desktop.KdeDesktopBridge
 
     private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var hudLoopJob: Job? = null
     private var sweepJob: Job? = null
+    private var kdeSessionJob: Job? = null
 
     private var currentBackend = GraphicsBackend.VULKAN
     private var currentPresentMode = PresentMode.FIFO
@@ -57,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var isHudVisible = true
     private var isWaylandMode = false
     private var isDemoClientOn = false
+    private var isKdeRunning = false
 
     private enum class WorkloadPreset(val windows: Int, val octaves: Float, val label: String) {
         DESKTOP(10, 6f, "Desktop (10)"),
@@ -87,8 +90,8 @@ class MainActivity : AppCompatActivity() {
 
         nativeEngine = NativeDisplayEngine()
         displayModeManager = DisplayModeManager(this)
-        val ipcDir = java.io.File(filesDir, "zapexy_ipc").apply { mkdirs() }.absolutePath
-        nativeEngine.startCompositor(ipcDir)
+        kdeBridge = org.zapexy.core.desktop.KdeDesktopBridge(this)
+        nativeEngine.startCompositor(kdeBridge.getIpcDirPath())
 
         binding.surfaceView.engine = nativeEngine
         binding.surfaceView.onSurfaceSizeUpdated = { w, h ->
@@ -284,6 +287,90 @@ class MainActivity : AppCompatActivity() {
                 "Local Wayland client connected to wayland-zapexy. Touch screen to test wl_touch!"
             } else {
                 "Local Wayland demo client disconnected."
+            }
+        }
+
+        binding.btnProbeIpc.setOnClickListener {
+            binding.tvProbeStatus.text = "Deploying bundled zapexy-rootd v0.4 & probing chroot Wayland IPC..."
+            uiScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    val dep = kdeBridge.deployBundledRuntime()
+                    if (!dep.ok) return@withContext dep
+                    val probe = kdeBridge.probeChrootWaylandIpc()
+                    val kde = kdeBridge.checkKdeStatus()
+                    org.zapexy.core.desktop.ShellStepResult(
+                        probe.ok,
+                        probe.exitCode,
+                        "=== DEPLOY ===\n${dep.output}\n\n=== WAYLAND IPC PROBE ===\n${probe.output}\n\n=== KDE STATUS ===\n${kde.output}"
+                    )
+                }
+                binding.tvProbeStatus.text = if (res.ok) "IPC Probe OK! Cross-chroot socket ready." else "IPC Probe failed (see dialog)"
+                showLogDialog("Stage 4 IPC & KDE Probe", res.output)
+            }
+        }
+
+        binding.btnInstallKde.setOnClickListener {
+            binding.btnInstallKde.isEnabled = false
+            binding.tvProbeStatus.text = "Installing KDE Plasma 6 (Arch ARM64)... keep screen on (may take several minutes)."
+            uiScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    kdeBridge.installKdePlasma()
+                }
+                binding.btnInstallKde.isEnabled = true
+                binding.tvProbeStatus.text = if (res.ok) {
+                    "KDE Plasma 6 installed! Tap Start KDE."
+                } else {
+                    "KDE install exited with ${res.exitCode} (see log dialog)."
+                }
+                showLogDialog("Stage 4 KDE Install Log", res.output)
+            }
+        }
+
+        binding.btnStartKde.setOnClickListener {
+            if (isKdeRunning) {
+                binding.tvProbeStatus.text = "KDE Plasma session is already running."
+                return@setOnClickListener
+            }
+            // Switch display engine to Wayland compositor mode and disconnect local demo window
+            isWaylandMode = true
+            isDemoClientOn = false
+            currentBackend = GraphicsBackend.VULKAN
+            binding.btnBackend.text = "Backend: ${currentBackend.label}"
+            nativeEngine.setBackend(currentBackend)
+            nativeEngine.setDemoClientEnabled(false)
+            nativeEngine.setCompositorMode(true)
+            binding.btnWaylandMode.text = "Wayland: ON"
+            binding.btnDemoClient.text = "WL Demo: OFF"
+
+            isKdeRunning = true
+            binding.btnStartKde.isEnabled = false
+            binding.tvProbeStatus.text = "Starting nested KDE Plasma 6 (wl_shm -> Vulkan)..."
+            kdeSessionJob = uiScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    val dep = kdeBridge.deployBundledRuntime()
+                    if (!dep.ok) return@withContext dep
+                    kdeBridge.startKdeSession(useExperimentalKgsl = false)
+                }
+                isKdeRunning = false
+                binding.btnStartKde.isEnabled = true
+                binding.tvProbeStatus.text = "KDE session ended (exit=${res.exitCode})."
+                if (!res.ok) {
+                    showLogDialog("KDE Session Log", res.output)
+                }
+            }
+        }
+
+        binding.btnStopKde.setOnClickListener {
+            binding.tvProbeStatus.text = "Stopping KDE Plasma 6 & unmounting chroot..."
+            uiScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    kdeBridge.stopKdeSession()
+                }
+                kdeSessionJob?.cancel()
+                kdeSessionJob = null
+                isKdeRunning = false
+                binding.btnStartKde.isEnabled = true
+                binding.tvProbeStatus.text = if (res.ok) "KDE stopped & chroot unmounted." else "Stop: ${res.output.take(120)}"
             }
         }
 
@@ -634,6 +721,22 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { addView(tv) }
         AlertDialog.Builder(this)
             .setTitle("Stage 3 Report ($filePath)")
+            .setView(scroll)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun showLogDialog(title: String, body: String) {
+        val tv = TextView(this).apply {
+            text = body.takeLast(12000)
+            textSize = 10.5f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(36, 24, 36, 24)
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply { addView(tv) }
+        AlertDialog.Builder(this)
+            .setTitle(title)
             .setView(scroll)
             .setPositiveButton("Close", null)
             .show()

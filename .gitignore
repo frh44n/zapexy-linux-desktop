@@ -22,3 +22,7 @@ out/
 
 # Rust build artifacts
 **/target/
+
+# Bundled generated APK assets (copied by build_stage4.sh)
+zapexy-android/app/src/main/assets/zapexy-rootd-arm64
+

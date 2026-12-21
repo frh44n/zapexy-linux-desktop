@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# /usr/local/bin/zapexy-plasma-session
+# Launches nested KDE Plasma 6 (kwin_wayland) inside ZAPEXY's embedded ZapexyCompositor.
+#
+# Modes:
+#   --software (default, verified wl_shm compositing path -> Vulkan Adreno 650)
+#   --kgsl     (experimental Turnip/Freedreno KGSL hardware-accelerated path)
+
+MODE="software"
+if [[ "${1:-}" == "--kgsl" ]]; then
+    MODE="kgsl"
+fi
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-zapexy}"
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=KDE
+export XDG_SESSION_DESKTOP=KDE
+export KDE_FULL_SESSION=true
+export KDE_SESSION_VERSION=6
+export QT_QPA_PLATFORM="wayland;xcb"
+export GDK_BACKEND="wayland,x11"
+export MOZ_ENABLE_WAYLAND=1
+export LANG="${LANG:-en_US.UTF-8}"
+export HOME="${HOME:-/home/zapexy}"
+
+# Tablet-friendly HiDPI scaling (Xiaomi Pad 6 11" 2880x1800)
+export QT_SCALE_FACTOR=1
+export PLASMA_USE_QT_SCALING=1
+
+# Disable broken PC-only services inside Android chroot
+export KWIN_NO_GLOBAL_SHORTCUTS=0
+export KDE_NO_KCHECKPASS=1
+
+mkdir -p "${HOME}/.cache" "${HOME}/.config" "${HOME}/.local/share"
+LOG_FILE="${HOME}/.cache/zapexy-plasma.log"
+
+SOCKET_PATH="${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}"
+if [[ ! -S "${SOCKET_PATH}" ]]; then
+    echo "ERROR: ZapexyCompositor socket not found at '${SOCKET_PATH}'." >&2
+    echo "Make sure Wayland mode is ON in the ZAPEXY app and --ipc-dir is mounted." >&2
+    exit 1
+fi
+
+if [[ "${MODE}" == "kgsl" ]]; then
+    echo "[zapexy-plasma] Launching KDE Plasma 6 (EXPERIMENTAL KGSL backend) -> ${SOCKET_PATH}" | tee "${LOG_FILE}"
+    export MESA_LOADER_DRIVER_OVERRIDE=kgsl
+    export FD_KGSL_ENABLE_DMABUF=1
+    export TU_DEBUG=noconform
+    export KWIN_COMPOSE=O2ES
+    unset LIBGL_ALWAYS_SOFTWARE
+    unset QT_QUICK_BACKEND
+else
+    echo "[zapexy-plasma] Launching KDE Plasma 6 (wl_shm -> Vulkan compositor path) -> ${SOCKET_PATH}" | tee "${LOG_FILE}"
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export QT_QUICK_BACKEND=software
+    export KWIN_COMPOSE=Q
+    export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
+fi
+
+if ! command -v kwin_wayland >/dev/null 2>&1; then
+    echo "ERROR: kwin_wayland is not installed. Run zapexy-install-kde first." >&2
+    exit 1
+fi
+
+# Prefer full startplasma-wayland when available; otherwise fall back to bare nested kwin_wayland + plasmashell.
+if command -v dbus-run-session >/dev/null 2>&1; then
+    if command -v startplasma-wayland >/dev/null 2>&1; then
+        exec dbus-run-session -- startplasma-wayland >>"${LOG_FILE}" 2>&1
+    else
+        exec dbus-run-session -- bash -c "kwin_wayland --wayland-display '${WAYLAND_DISPLAY}' --width 1440 --height 900 --xwayland & sleep 1; plasmashell & wait" >>"${LOG_FILE}" 2>&1
+    fi
+else
+    echo "ERROR: dbus-run-session missing. Install dbus package." >&2
+    exit 1
+fi

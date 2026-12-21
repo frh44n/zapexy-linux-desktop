@@ -98,11 +98,12 @@ bool ensureDir(const std::string& dir) {
         cur.push_back(dir[i]);
         if (dir[i] == '/' || i + 1 == dir.size()) {
             if (cur == "/") continue;
-            if (mkdir(cur.c_str(), 0770) != 0 && errno != EEXIST) {
+            if (mkdir(cur.c_str(), 0755) != 0 && errno != EEXIST) {
                 return false;
             }
         }
     }
+    chmod(dir.c_str(), 0755);
     return true;
 }
 

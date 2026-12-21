@@ -177,11 +177,15 @@ pub fn mount_all(cfg: &RuntimeConfig) -> Result<MountReport, String> {
         ));
     }
 
-    // Ensure host-side IPC directory exists with restricted permissions for uid 1000
+    // Ensure host-side IPC directory exists.
+    // Only chown/chmod when using rootd's private `<base_dir>/ipc`; never alter ownership
+    // of an external Android app `filesDir/zapexy_ipc` directory.
     fs::create_dir_all(&cfg.ipc_dir)
         .map_err(|e| format!("failed to create ipc_dir '{}': {}", cfg.ipc_dir.display(), e))?;
-    let _ = linux_chown(&cfg.ipc_dir, 1000, 1000);
-    let _ = linux_chmod(&cfg.ipc_dir, 0o700);
+    if !cfg.external_ipc_dir {
+        let _ = linux_chown(&cfg.ipc_dir, 1000, 1000);
+        let _ = linux_chmod(&cfg.ipc_dir, 0o700);
+    }
 
     let active = read_active_mounts().map_err(|e| format!("failed to read /proc/mounts: {}", e))?;
     let plan = build_mount_plan(cfg);

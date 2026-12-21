@@ -22,8 +22,10 @@ ZAPEXY/
 - **Stage 2 (`zapexy-runtime/`):** **PASSED on Xiaomi Pad 6 (`pipa`)** — `dist/zapexy-rootd-arm64` (`408 KB`, zero-dep Rust ARM64 Android PIE); verified real kernel `4.19.325-cip136-st20-perf-g3c936b1dffdb`, SHA-256 rootfs install, `firstboot`, `sysinfo`, `verify-userspace`, `pacman v7.1.0`, and clean 15-mount reverse unmount.
 - **Stage 3 (`zapexy-compositor/` + `zapexy-android/`):** **PASSED on Xiaomi Pad 6 (`pipa`)** — `0.3.1-stage3-fix` verified embedded `ZapexyCompositor` (`wayland-zapexy`), `854/854` `wl_shm` commits, `161` input events (`104` demo touches), `1415×1147` windowed landscape `90°` (`142.63 Hz` display, **`0.367 ms` HW GPU exec**, `16,610` frames, `0` errors), and `libwayland-client` `1.22.0` compliance suite **PASSED**. *(Cross-chroot IPC bridge & Path A/B KGSL GPU benchmarks pending next.)*
 
+- **Stage 4 (`zapexy-linux/` + `zapexy-runtime/` + `zapexy-android/`):** **Built & host-verified** — self-contained `0.4.0-stage4` APK bundling `zapexy-rootd` v0.4.0 (`--ipc-dir`, `apply-overlay`, KDE actions) + SHA-256-verified KDE Plasma 6 overlay (`zapexy-pipa-kde-overlay-arm64.tar.zst`), cross-chroot Wayland socket bridge, curated Arch ARM64 KDE installer, nested `kwin_wayland` launcher, and one-tap **`Probe IPC` / `Install KDE` / `Start KDE` / `Stop KDE`** controls. Pending on-device validation on `pipa`.
+
 Next in roadmap order:
-- **Stage 4–7:** KDE Plasma 6 integration (`kwin_wayland` nested inside `ZapexyCompositor`), audio/input/hardware, profiling, and production APK UX
+- **Stage 5–7:** Hardware integration (KGSL Turnip/Freedreno acceleration benchmarks, audio/PipeWire, stylus, Wi-Fi/BT, battery), profiling, and production APK UX
 
 ## Quick Start
 
@@ -34,6 +36,7 @@ See:
 - [Stage 1 Arch Linux ARM64 Rootfs Report](zapexy-documentation/04_STAGE1_ARCH_ROOTFS.md)
 - [Stage 2 Privileged Runtime Report](zapexy-documentation/05_STAGE2_PRIVILEGED_RUNTIME.md)
 - [Stage 3 Native Display Integration Report](zapexy-documentation/06_STAGE3_WAYLAND_COMPOSITOR.md)
+- [Stage 4 KDE Plasma 6 & IPC Bridge Report](zapexy-documentation/07_STAGE4_KDE_PLASMA.md)
 
 ```bash
 # Stage 0 APK
@@ -45,6 +48,9 @@ See:
 # Stage 2 Rust privileged supervisor (ARM64 Android)
 ./zapexy-build-system/build_stage2.sh
 
-# Stage 3 ZapexyCompositor host tests + APK (0.3.0-stage3)
+# Stage 3 ZapexyCompositor host tests + APK
 ./zapexy-build-system/build_stage3.sh
+
+# Stage 4 KDE overlay + rootd v0.4 + self-contained APK (0.4.0-stage4)
+./zapexy-build-system/build_stage4.sh
 ```

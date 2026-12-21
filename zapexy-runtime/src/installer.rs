@@ -144,3 +144,69 @@ pub fn install_rootfs_verified(
         }
     }
 }
+
+/// Verifies SHA-256 of an overlay tarball (e.g. Stage 4 KDE configs/launchers) and extracts it
+/// on top of an existing rootfs without wiping user data.
+pub fn apply_overlay_verified(
+    cfg: &RuntimeConfig,
+    archive_path: &Path,
+    expected_sha256: &str,
+) -> Result<String, String> {
+    cfg.validate()?;
+    validate_safe_abs_path("archive_path", archive_path)?;
+    if !archive_path.is_file() {
+        return Err(format!("overlay archive not found: '{}'", archive_path.display()));
+    }
+    if !cfg.rootfs_dir.join("usr/bin/bash").exists() {
+        return Err(format!(
+            "rootfs not installed at '{}'; install Stage 1 base rootfs first",
+            cfg.rootfs_dir.display()
+        ));
+    }
+
+    let expected = expected_sha256.trim().to_ascii_lowercase();
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("expected_sha256 must be a 64-character hex string".to_string());
+    }
+
+    let actual = sha256_file_hex(archive_path)
+        .map_err(|e| format!("failed to hash '{}': {}", archive_path.display(), e))?;
+    if actual != expected {
+        return Err(format!("SHA-256 mismatch! expected={} actual={}", expected, actual));
+    }
+
+    let tar_status = Command::new("tar")
+        .args([
+            "-I",
+            "zstd",
+            "-xpf",
+            &archive_path.to_string_lossy(),
+            "--numeric-owner",
+            "-C",
+            &cfg.rootfs_dir.to_string_lossy(),
+        ])
+        .status();
+
+    match tar_status {
+        Ok(st) if st.success() => Ok(actual),
+        _ => {
+            let cmd = format!(
+                "zstd -dc -- '{}' | tar -xpf - -C '{}'",
+                archive_path.to_string_lossy().replace('\'', "'\\''"),
+                cfg.rootfs_dir.to_string_lossy().replace('\'', "'\\''")
+            );
+            let st = Command::new("/system/bin/sh")
+                .args(["-c", &cmd])
+                .status()
+                .map_err(|e| format!("fallback overlay extract failed: {}", e))?;
+            if st.success() {
+                Ok(actual)
+            } else {
+                Err(format!(
+                    "overlay extraction failed (exit={:?}); ensure zstd and tar are available",
+                    st.code()
+                ))
+            }
+        }
+    }
+}

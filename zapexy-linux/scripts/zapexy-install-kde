@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# /usr/local/bin/zapexy-install-kde
+# Curated Arch Linux ARM64 KDE Plasma 6 (Wayland) desktop installer for Xiaomi Pad 6 (pipa).
+# Excludes PC-only boot/power/hardware daemons (no sddm, no powerdevil, no kscreenlocker).
+
+echo "=== ZAPEXY Stage 4 — Installing KDE Plasma 6 (Wayland) on Arch Linux ARM64 ==="
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    echo "ERROR: zapexy-install-kde must run as root inside the chroot."
+    exit 1
+fi
+
+# Ensure pacman DB lock is not stale
+rm -f /var/lib/pacman/db.lck
+
+echo "[1/4] Syncing Arch Linux ARM64 package databases..."
+pacman -Sy --noconfirm
+
+# Minimal KDE Plasma 6 Wayland desktop + Qt6 Wayland + Mesa + essential apps
+PKGS=(
+    dbus
+    xorg-xwayland
+    wayland
+    wayland-utils
+    libxkbcommon
+    mesa
+    mesa-utils
+    plasma-workspace
+    plasma-desktop
+    kwin
+    breeze
+    breeze-icons
+    qt6-wayland
+    qt5-wayland
+    xdg-desktop-portal
+    xdg-desktop-portal-kde
+    xdg-utils
+    konsole
+    dolphin
+    kate
+    noto-fonts
+    noto-fonts-emoji
+    ttf-dejavu
+    ttf-liberation
+    pipewire
+    wireplumber
+    python
+)
+
+echo "[2/4] Installing KDE Plasma 6 Wayland packages (${#PKGS[@]} core packages)..."
+pacman -S --needed --noconfirm "${PKGS[@]}"
+
+echo "[3/4] Ensuring /home/zapexy KDE configuration ownership..."
+if [[ -d /etc/skel/.config ]]; then
+    mkdir -p /home/zapexy/.config
+    cp -rn /etc/skel/.config/* /home/zapexy/.config/ 2>/dev/null || true
+    chown -R 1000:1000 /home/zapexy/.config
+fi
+
+mkdir -p /home/zapexy/.cache /home/zapexy/.local/share /home/zapexy/Desktop
+chown -R 1000:1000 /home/zapexy
+
+echo "[4/4] Cleaning pacman download cache to preserve tablet storage..."
+pacman -Scc --noconfirm >/dev/null 2>&1 || true
+
+echo "=== Installed versions ==="
+kwin_wayland --version 2>&1 || true
+plasmashell --version 2>&1 || true
+echo "=== ZAPEXY KDE Plasma 6 installation complete ==="

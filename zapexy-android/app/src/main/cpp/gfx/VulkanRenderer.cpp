@@ -1249,13 +1249,14 @@ RenderFrameResult VulkanRenderer::renderFrame(float timeSec,
                 tex->lastCommitSeq = layer.commitSeq;
             }
 
-            // Fit layer cleanly inside swapchain preserving aspect ratio (with small desktop margin)
+            // Fit layer cleanly inside swapchain preserving aspect ratio (edge-to-edge in fullscreen desktop mode)
             const float sw = static_cast<float>(swapchainExtent_.width);
             const float sh = static_cast<float>(swapchainExtent_.height);
             const float aspectL = static_cast<float>(lw) / static_cast<float>(lh);
             const float aspectS = sw / sh;
-            float halfW = 0.86f;
-            float halfH = 0.86f;
+            const float fitScale = wlScene->output.fullscreen ? 1.0f : 0.94f;
+            float halfW = fitScale;
+            float halfH = fitScale;
             if (aspectL > aspectS) {
                 halfH = halfW * (aspectS / aspectL);
             } else {

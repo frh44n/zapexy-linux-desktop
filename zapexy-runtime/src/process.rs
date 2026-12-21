@@ -20,6 +20,13 @@ pub enum AllowedAction {
     PacmanVersion,
     VerifyUserspace,
     CheckNetwork,
+    // Stage 4 — KDE Plasma 6 & Wayland IPC Bridge
+    WaylandProbe,
+    InstallKde,
+    StartKde,
+    StartKdeKgsl,
+    StopKde,
+    KdeStatus,
 }
 
 impl AllowedAction {
@@ -30,6 +37,12 @@ impl AllowedAction {
             "pacman-version" | "pacman" => Some(Self::PacmanVersion),
             "verify-userspace" | "verify" => Some(Self::VerifyUserspace),
             "check-network" | "net" => Some(Self::CheckNetwork),
+            "wl-probe" | "wayland-probe" => Some(Self::WaylandProbe),
+            "install-kde" => Some(Self::InstallKde),
+            "start-kde" | "start-kde-sw" => Some(Self::StartKde),
+            "start-kde-kgsl" => Some(Self::StartKdeKgsl),
+            "stop-kde" => Some(Self::StopKde),
+            "kde-status" => Some(Self::KdeStatus),
             _ => None,
         }
     }
@@ -41,6 +54,12 @@ impl AllowedAction {
             Self::PacmanVersion => "pacman-version",
             Self::VerifyUserspace => "verify-userspace",
             Self::CheckNetwork => "check-network",
+            Self::WaylandProbe => "wl-probe",
+            Self::InstallKde => "install-kde",
+            Self::StartKde => "start-kde",
+            Self::StartKdeKgsl => "start-kde-kgsl",
+            Self::StopKde => "stop-kde",
+            Self::KdeStatus => "kde-status",
         }
     }
 
@@ -63,6 +82,19 @@ impl AllowedAction {
                 &["-sI", "--max-time", "8", "http://mirror.archlinuxarm.org/aarch64/core/core.db"],
                 true,
             ),
+            Self::WaylandProbe => ("/usr/local/bin/zapexy-wayland-probe", &[], true),
+            Self::InstallKde => ("/usr/local/bin/zapexy-install-kde", &[], false),
+            Self::StartKde => ("/usr/local/bin/zapexy-plasma-session", &["--software"], true),
+            Self::StartKdeKgsl => ("/usr/local/bin/zapexy-plasma-session", &["--kgsl"], true),
+            Self::StopKde => (
+                "/usr/bin/bash",
+                &[
+                    "-c",
+                    "pkill -TERM -f 'startplasma-wayland|kwin_wayland|plasmashell|dbus-daemon' 2>/dev/null || true; sleep 0.5; pkill -KILL -f 'kwin_wayland|plasmashell' 2>/dev/null || true; echo kde_stopped=true",
+                ],
+                false,
+            ),
+            Self::KdeStatus => ("/usr/local/bin/zapexy-kde-status", &[], true),
         }
     }
 }

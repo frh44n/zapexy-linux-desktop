@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# /usr/local/bin/zapexy-kde-status
+echo "=== ZAPEXY KDE Plasma 6 Status ==="
+if command -v kwin_wayland >/dev/null 2>&1; then
+    echo "kwin_wayland=installed ($(kwin_wayland --version 2>&1 | head -n1))"
+else
+    echo "kwin_wayland=MISSING"
+fi
+if command -v plasmashell >/dev/null 2>&1; then
+    echo "plasmashell=installed ($(plasmashell --version 2>&1 | head -n1))"
+else
+    echo "plasmashell=MISSING"
+fi
+if command -v startplasma-wayland >/dev/null 2>&1; then
+    echo "startplasma_wayland=installed"
+else
+    echo "startplasma_wayland=MISSING"
+fi
+echo "running_kwin=$(pgrep -c kwin_wayland 2>/dev/null || echo 0)"
+echo "running_plasma=$(pgrep -c plasmashell 2>/dev/null || echo 0)"
+if [[ -f /home/zapexy/.cache/zapexy-plasma.log ]]; then
+    echo "--- tail zapexy-plasma.log ---"
+    tail -n 20 /home/zapexy/.cache/zapexy-plasma.log || true
+fi

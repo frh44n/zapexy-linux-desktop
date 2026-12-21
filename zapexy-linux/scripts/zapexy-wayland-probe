@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# /usr/local/bin/zapexy-wayland-probe
+# Verifies chroot uid=1000(zapexy) can see and connect to ZapexyCompositor's Unix socket.
+
+XDG_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
+WL_DPY="${WAYLAND_DISPLAY:-wayland-zapexy}"
+SOCK="${XDG_DIR}/${WL_DPY}"
+BROKER="${XDG_DIR}/zapexy-ahb-broker.sock"
+
+echo "=== ZAPEXY Chroot Wayland IPC Probe ==="
+echo "user=$(id)"
+echo "XDG_RUNTIME_DIR=${XDG_DIR}"
+echo "WAYLAND_DISPLAY=${WL_DPY}"
+ls -la "${XDG_DIR}" 2>&1 || true
+
+if [[ -S "${SOCK}" ]]; then
+    echo "wayland_socket=present (${SOCK})"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - <<PY
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(2.0)
+try:
+    s.connect("${SOCK}")
+    print("wayland_connect=OK")
+    s.close()
+except Exception as e:
+    print(f"wayland_connect=FAIL ({e})")
+    sys.exit(2)
+PY
+    else
+        echo "wayland_connect=skipped (python3 not installed)"
+    fi
+else
+    echo "wayland_socket=MISSING (${SOCK})"
+    exit 1
+fi
+
+if [[ -S "${BROKER}" ]]; then
+    echo "ahb_broker_socket=present (${BROKER})"
+else
+    echo "ahb_broker_socket=absent"
+fi

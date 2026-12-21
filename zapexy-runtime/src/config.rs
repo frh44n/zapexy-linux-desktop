@@ -40,6 +40,8 @@ pub struct RuntimeConfig {
     pub rootfs_dir: PathBuf,
     pub run_dir: PathBuf,
     pub ipc_dir: PathBuf,
+    /// True when ipc_dir is an external Android app directory (must NOT be chowned to uid=1000).
+    pub external_ipc_dir: bool,
     pub socket_path: PathBuf,
     /// Android app UID explicitly permitted to connect via SO_PEERCRED (in addition to uid=0).
     pub allowed_uid: Option<u32>,
@@ -64,10 +66,16 @@ impl RuntimeConfig {
             rootfs_dir,
             run_dir,
             ipc_dir,
+            external_ipc_dir: false,
             socket_path,
             allowed_uid: None,
             watch_pid: None,
         }
+    }
+
+    pub fn set_external_ipc_dir(&mut self, dir: PathBuf) {
+        self.ipc_dir = dir;
+        self.external_ipc_dir = true;
     }
 
     /// Rejects relative paths, parent-directory traversals (`..`), and dangerous root targets.

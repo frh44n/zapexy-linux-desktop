@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ZAPEXY Terminal (Konsole)
+Comment=Launch Arch Linux ARM64 Terminal
+Exec=konsole
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;

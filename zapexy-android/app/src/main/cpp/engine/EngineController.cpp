@@ -643,7 +643,8 @@ void EngineController::onTouchEvent(int32_t action, int32_t pointerId, float x, 
         const float sh = static_cast<float>(scene.output.physicalHeight);
         const float aspectL = static_cast<float>(l.width) / static_cast<float>(l.height);
         const float aspectS = sw / sh;
-        float halfW = 0.86f, halfH = 0.86f;
+        const float fitScale = scene.output.fullscreen ? 1.0f : 0.94f;
+        float halfW = fitScale, halfH = fitScale;
         if (aspectL > aspectS) halfH = halfW * (aspectS / aspectL);
         else halfW = halfH * (aspectL / aspectS);
         const float ndcX = (x / sw) * 2.0f - 1.0f;
