@@ -15,8 +15,18 @@ fi
 # Ensure pacman DB lock is not stale
 rm -f /var/lib/pacman/db.lck
 
-echo "[1/4] Syncing Arch Linux ARM64 package databases..."
-pacman -Sy --noconfirm
+echo "[1/4] Full system upgrade (prevents Arch ARM partial-upgrade & openssl/openssl-3 conflicts)..."
+for attempt in 1 2 3; do
+    if pacman -Syu --noconfirm --disable-download-timeout; then
+        break
+    fi
+    if [[ "${attempt}" -eq 3 ]]; then
+        echo "ERROR: pacman -Syu failed after 3 attempts." >&2
+        exit 1
+    fi
+    echo "WARN: pacman -Syu interrupted (attempt ${attempt}/3); retrying in 3s..."
+    sleep 3
+done
 
 # Minimal KDE Plasma 6 Wayland desktop + Qt6 Wayland + Mesa + essential apps
 PKGS=(
@@ -50,7 +60,17 @@ PKGS=(
 )
 
 echo "[2/4] Installing KDE Plasma 6 Wayland packages (${#PKGS[@]} core packages)..."
-pacman -S --needed --noconfirm "${PKGS[@]}"
+for attempt in 1 2 3; do
+    if pacman -S --needed --noconfirm --disable-download-timeout "${PKGS[@]}"; then
+        break
+    fi
+    if [[ "${attempt}" -eq 3 ]]; then
+        echo "ERROR: KDE package install failed after 3 attempts." >&2
+        exit 1
+    fi
+    echo "WARN: KDE download/install interrupted (attempt ${attempt}/3); retrying in 3s (cached packages reused)..."
+    sleep 3
+done
 
 echo "[3/4] Ensuring /home/zapexy KDE configuration ownership..."
 if [[ -d /etc/skel/.config ]]; then

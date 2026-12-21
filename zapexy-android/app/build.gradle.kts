@@ -12,8 +12,8 @@ android {
         applicationId = "org.zapexy.core"
         minSdk = 30
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.4.2-stage4-fix"
+        versionCode = 8
+        versionName = "0.4.3-stage4-fix"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
