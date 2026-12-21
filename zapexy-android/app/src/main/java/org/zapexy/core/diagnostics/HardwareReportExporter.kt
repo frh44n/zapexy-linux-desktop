@@ -67,6 +67,7 @@ object HardwareReportExporter {
     fun exportReport(
         context: Context,
         nativeDiagnosticsJson: String,
+        compositorStatsJson: String = "{}",
         displayModeManager: DisplayModeManager,
         surfaceWidth: Int,
         surfaceHeight: Int,
@@ -76,6 +77,11 @@ object HardwareReportExporter {
     ): ExportedReport {
         val nativeObj = try {
             JSONObject(nativeDiagnosticsJson)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val wlObj = try {
+            JSONObject(compositorStatsJson)
         } catch (_: Exception) {
             JSONObject()
         }
@@ -110,18 +116,19 @@ object HardwareReportExporter {
             put("generatedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date()))
             put("android", androidObj)
             put("native", nativeObj)
+            put("waylandCompositor", wlObj)
             put("rootProbe", rootObj)
             if (sweepLog.isNotEmpty()) {
                 put("benchmarkSweep", sweepLog)
             }
         }
 
-        val md = buildMarkdown(androidObj, nativeObj, rootProbe, sweepLog)
+        val md = buildMarkdown(androidObj, nativeObj, wlObj, rootProbe, sweepLog)
 
         val reportsDir = File(context.getExternalFilesDir(null), "reports").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val jsonFile = File(reportsDir, "zapexy_stage0_report_$stamp.json")
-        val mdFile = File(reportsDir, "zapexy_stage0_report_$stamp.md")
+        val jsonFile = File(reportsDir, "zapexy_stage3_report_$stamp.json")
+        val mdFile = File(reportsDir, "zapexy_stage3_report_$stamp.md")
 
         jsonFile.writeText(fullJson.toString(2))
         mdFile.writeText(md)
@@ -132,6 +139,7 @@ object HardwareReportExporter {
     private fun buildMarkdown(
         androidObj: JSONObject,
         nativeObj: JSONObject,
+        wlObj: JSONObject,
         rootProbe: RootProbeResult,
         sweepLog: String
     ): String {
@@ -145,7 +153,7 @@ object HardwareReportExporter {
         val tel = nativeObj.optJSONObject("telemetry") ?: JSONObject()
 
         return buildString {
-            appendLine("# ZAPEXY Stage 0 Hardware Validation Report")
+            appendLine("# ZAPEXY Stage 3 Hardware Validation Report")
             appendLine()
             appendLine("## 1. Device & Display")
             appendLine("- **Device / Model:** ${androidObj.optString("manufacturer")} ${androidObj.optString("model")} (`${androidObj.optString("device")}`, board=`${androidObj.optString("board")}`)")
@@ -197,6 +205,14 @@ object HardwareReportExporter {
             appendLine("```")
             appendLine(rootProbe.output)
             appendLine("```")
+            appendLine()
+            appendLine("## 8. Stage 3 ZapexyCompositor (Wayland)")
+            appendLine("- **Running:** ${wlObj.optBoolean("running")} | **Wayland Mode:** ${wlObj.optBoolean("compositorMode")} | **Demo Client:** ${wlObj.optBoolean("demoRunning")}")
+            appendLine("- **Socket:** `${wlObj.optString("socketPath")}` | **AHB Broker:** `${wlObj.optString("brokerSocketPath")}`")
+            appendLine("- **Clients / Surfaces / Toplevels:** ${wlObj.optInt("clients")} / ${wlObj.optInt("surfaces")} / ${wlObj.optInt("toplevels")}")
+            appendLine("- **Commits:** total=${wlObj.optLong("commits")}, shm=${wlObj.optLong("shmCommits")}, dmabuf=${wlObj.optLong("dmabufCommits")}, rejected=${wlObj.optLong("dmabufRejects")}")
+            appendLine("- **Inputs Dispatched:** ${wlObj.optLong("inputs")} | **Demo Frames:** ${wlObj.optLong("demoFrames")} | **Demo Touches:** ${wlObj.optLong("demoTouches")}")
+            appendLine("- **Client Title:** `${wlObj.optString("title")}` | **Error:** `${wlObj.optString("error")}`")
         }
     }
 }

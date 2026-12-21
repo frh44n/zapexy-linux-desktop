@@ -1385,10 +1385,11 @@ RenderFrameResult VulkanRenderer::renderFrame(float timeSec,
     const auto cpuEnd = std::chrono::steady_clock::now();
     out.cpuSubmitMs = std::chrono::duration<double, std::milli>(cpuEnd - cpuStart).count();
 
-    if (presRes == VK_ERROR_OUT_OF_DATE_KHR || presRes == VK_SUBOPTIMAL_KHR ||
-        acqRes == VK_SUBOPTIMAL_KHR) {
+    // Android HWC returns VK_SUBOPTIMAL_KHR persistently in landscape when preTransform is IDENTITY.
+    // Only trigger swapchain recreation on hard VK_ERROR_OUT_OF_DATE_KHR (size changes trigger recreation via SurfaceHolder).
+    if (presRes == VK_ERROR_OUT_OF_DATE_KHR) {
         out.swapchainOutOfDate = true;
-    } else if (presRes != VK_SUCCESS) {
+    } else if (presRes != VK_SUCCESS && presRes != VK_SUBOPTIMAL_KHR) {
         LOGW("vkQueuePresentKHR returned %d", presRes);
         return out;
     }

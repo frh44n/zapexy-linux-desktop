@@ -292,10 +292,14 @@ class MainActivity : AppCompatActivity() {
                 val diagJson = withContext(Dispatchers.IO) {
                     nativeEngine.getDiagnosticsJson()
                 }
+                val wlJson = withContext(Dispatchers.IO) {
+                    nativeEngine.getCompositorStatsJson()
+                }
                 val exported = withContext(Dispatchers.IO) {
                     HardwareReportExporter.exportReport(
                         context = this@MainActivity,
                         nativeDiagnosticsJson = diagJson,
+                        compositorStatsJson = wlJson,
                         displayModeManager = displayModeManager,
                         surfaceWidth = currentSurfaceW,
                         surfaceHeight = currentSurfaceH,
@@ -629,7 +633,7 @@ class MainActivity : AppCompatActivity() {
         }
         val scroll = ScrollView(this).apply { addView(tv) }
         AlertDialog.Builder(this)
-            .setTitle("Stage 0 Report ($filePath)")
+            .setTitle("Stage 3 Report ($filePath)")
             .setView(scroll)
             .setPositiveButton("Close", null)
             .show()
