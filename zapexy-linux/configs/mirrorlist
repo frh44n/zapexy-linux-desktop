@@ -1,0 +1,10 @@
+#
+# Arch Linux ARM repository mirrorlist (ZAPEXY Stage 1 Base)
+#
+# Geo-IP balanced official mirror
+Server = http://mirror.archlinuxarm.org/$arch/$repo
+
+# Regional fallback mirrors
+Server = http://sg.mirror.archlinuxarm.org/$arch/$repo
+Server = http://eu.mirror.archlinuxarm.org/$arch/$repo
+Server = http://va.us.mirror.archlinuxarm.org/$arch/$repo

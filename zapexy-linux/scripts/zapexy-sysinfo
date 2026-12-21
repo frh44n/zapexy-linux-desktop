@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# /usr/local/bin/zapexy-sysinfo
+# Stage 2 smoke-test utility for verifying ARM64 glibc userspace & Android device access inside chroot.
+
+echo "=== ZAPEXY Linux Chroot Diagnostics ==="
+if [[ -f /etc/zapexy-release ]]; then
+    cat /etc/zapexy-release
+fi
+echo ""
+echo "Arch:   $(uname -m)"
+echo "Kernel: $(uname -r)"
+echo "User:   $(id)"
+echo "glibc:  $(ldd --version 2>&1 | head -n 1 || true)"
+if command -v pacman >/dev/null 2>&1; then
+    echo "pacman: $(pacman --version 2>&1 | head -n 1 || true)"
+    echo "Pkgs:   $(pacman -Qq 2>/dev/null | wc -l || echo 0)"
+fi
+echo ""
+echo "=== Graphics & Allocator Nodes ==="
+for node in /dev/kgsl-3d0 /dev/ion /dev/dma_heap/system /dev/dri/card0 /dev/dri/renderD128; do
+    if [[ -e "${node}" ]]; then
+        echo "  [OK] ${node} ($(stat -c '%a uid=%u gid=%g' "${node}"))"
+    else
+        echo "  [--] ${node} (absent)"
+    fi
+done
+echo ""
+echo "=== Wayland Environment ==="
+echo "  XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-unset}"
+echo "  WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}"
+echo "  MESA_LOADER_DRIVER_OVERRIDE=${MESA_LOADER_DRIVER_OVERRIDE:-unset}"
+echo "  FD_KGSL_ENABLE_DMABUF=${FD_KGSL_ENABLE_DMABUF:-unset}"

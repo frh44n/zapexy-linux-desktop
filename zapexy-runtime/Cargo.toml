@@ -1,0 +1,18 @@
+[package]
+name = "zapexy-rootd"
+version = "0.2.0-stage2"
+edition = "2021"
+authors = ["ZAPEXY Project"]
+description = "Controlled privileged chroot, mount, and process supervisor daemon for ZAPEXY on Xiaomi Pad 6 (pipa)"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "zapexy-rootd"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

@@ -1,0 +1,24 @@
+# Build & IDE artifacts
+.gradle/
+**/build/
+**/.cxx/
+**/local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Keystores and secrets
+*.jks
+*.keystore
+
+# Output artifacts & downloaded rootfs images
+dist/
+out/
+*.tar.zst
+*.tar.gz
+*.apk
+*.aab
+*.sha256
+
+# Rust build artifacts
+**/target/

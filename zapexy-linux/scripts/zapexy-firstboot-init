@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# /usr/local/bin/zapexy-firstboot-init
+# Executed once inside the ARM64 chroot by zapexy-rootd (Stage 2) on Xiaomi Pad 6.
+
+MARKER="/etc/zapexy/.firstboot-done"
+if [[ -f "${MARKER}" && "${1:-}" != "--force" ]]; then
+    echo "[zapexy-firstboot] Already initialized (${MARKER} exists)."
+    exit 0
+fi
+
+mkdir -p /etc/zapexy /run/user/1000 /tmp /var/tmp
+chmod 1777 /tmp /var/tmp
+
+echo "[zapexy-firstboot] Generating locales..."
+if command -v locale-gen >/dev/null 2>&1; then
+    locale-gen
+fi
+
+echo "[zapexy-firstboot] Ensuring Android paranoid-network & graphics groups exist..."
+groupadd -g 1003 aid_graphics 2>/dev/null || true
+groupadd -g 1004 aid_input    2>/dev/null || true
+groupadd -g 1005 aid_audio    2>/dev/null || true
+groupadd -g 3003 aid_inet     2>/dev/null || true
+groupadd -g 3004 aid_net_raw  2>/dev/null || true
+
+# Ensure root can open network sockets on kernels with CONFIG_ANDROID_PARANOID_NETWORK
+usermod -aG aid_inet,aid_net_raw root 2>/dev/null || true
+
+echo "[zapexy-firstboot] Creating default unprivileged desktop user 'zapexy' (uid=1000)..."
+if ! id -u zapexy >/dev/null 2>&1; then
+    # Remove default ALARM 'alarm' account only if it occupies uid 1000
+    if id -u alarm >/dev/null 2>&1 && [[ "$(id -u alarm)" == "1000" ]]; then
+        userdel -r alarm 2>/dev/null || true
+    fi
+    useradd -m -u 1000 -s /bin/bash \
+        -G wheel,video,audio,input,aid_inet,aid_net_raw,aid_graphics,aid_input,aid_audio \
+        zapexy
+    passwd -l zapexy >/dev/null 2>&1 || true
+fi
+
+chown 1000:1000 /run/user/1000
+chmod 0700 /run/user/1000
+
+echo "[zapexy-firstboot] Initializing pacman keyring..."
+if command -v pacman-key >/dev/null 2>&1; then
+    pacman-key --init
+    pacman-key --populate archlinuxarm
+fi
+
+date -u +"%Y-%m-%dT%H:%M:%SZ" > "${MARKER}"
+echo "[zapexy-firstboot] Completed successfully."

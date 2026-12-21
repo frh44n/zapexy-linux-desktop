@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.ZapexyCore" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/zapexy_accent</item>
+        <item name="colorSecondary">@color/zapexy_emerald</item>
+        <item name="android:windowBackground">@color/zapexy_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

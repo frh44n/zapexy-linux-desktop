@@ -1,0 +1,10 @@
+NAME="ZAPEXY Linux"
+PRETTY_NAME="ZAPEXY Linux (Arch ARM64 · Xiaomi Pad 6)"
+ID=zapexy
+ID_LIKE=arch
+BUILD_ID=stage1-base
+ANSI_COLOR="38;2;56;189;248"
+HOME_URL="https://github.com/zapexy"
+DOCUMENTATION_URL="https://github.com/zapexy"
+VARIANT="pipa-base-arm64"
+VARIANT_ID=pipa

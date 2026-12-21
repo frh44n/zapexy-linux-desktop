@@ -1,0 +1,10 @@
+<resources>
+    <color name="zapexy_bg">#0A0E17</color>
+    <color name="zapexy_card">#D9101622</color>
+    <color name="zapexy_border">#2B3E5A</color>
+    <color name="zapexy_accent">#38BDF8</color>
+    <color name="zapexy_emerald">#34D399</color>
+    <color name="zapexy_amber">#FBBF24</color>
+    <color name="zapexy_text">#F1F5F9</color>
+    <color name="zapexy_muted">#94A3B8</color>
+</resources>
